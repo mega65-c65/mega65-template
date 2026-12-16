@@ -83,7 +83,8 @@ first commit, so `private/`, `target/` and generated files stay out of the proje
   - the palette and the attic manifest that `lib/manifest.asm` loads at boot.
 
   For full-colour character tiles, `tools/mcts.py` builds MCTS tileset files from a PNG sheet
-  and a tile list, and back (format in `docs/TILESET_FORMAT.md`).
+  and a tile list, and back (format in `docs/TILESET_FORMAT.md`); `lib/tileset.asm` loads them
+  on the MEGA65 and finds tiles by ID.
 
   Uncomment its lines in `build.bat`. Document the formats in `src/assets/README.md`.
 - **Test in Xemu yourself** (headless harness below) and look at the screenshots before reporting.

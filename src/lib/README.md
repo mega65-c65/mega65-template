@@ -36,6 +36,7 @@ little-mega-people.
 | `text.asm` | dma | 40 or 80 column text console without the KERNAL: `text_init`, `text_clear`, `text_goto`, `putc`, `puts`, `#PRINT`, `put_hex`, `put_dec`; scrolls by DMA |
 | `gui/` | fcm640, draw640, font8, dma, mouse, hwsprite, keyboard | A Windows 95-style GUI on the 640x200 screen: windows, menus, buttons, text boxes and areas, lists, drop-downs, text views (links, bold, buttons), skins, cut and paste. See `src/lib/gui/README.md`; `private/examples/guidemo.asm` is a small program using it. Shared with MegaNet: keep the copies the same |
 | `rrb.asm` | dma | RRB (raster rewrite buffer) software sprites: the VIC-IV draws any number of objects itself over a 16-bit character screen (FCM / NCM / text background cells from a template, then GOTOX overlay slots each row), double-buffered. `rrb_init`, `rrb_bg_set` (a background cell), `rrb_begin` (a frame: template copied in by DMA), `rrb_put` (one object row at pixel X), `rrb_put_obj` (a whole object at pixel X/Y), `rrb_make_shifts` (FCM characters for the 8 vertical pixel offsets, optional palette offset for recoloured copies), `rrb_flip` / `rrb_present`, `rrb_irq` (call from the frame hook). The test disk's part 3 (`asm/rrbdemo.asm` in mega65-emu) shows 24 objects over a plasma |
+| `tileset.asm` | dma | MCTS tilesets (`docs/TILESET_FORMAT.md`, built by `tools/mcts.py`) kept in attic: `tset_open` (checks the file, indexes tiles by ID), `tset_find` (size and attic address by ID), `tset_copy` (a tile's characters to any address by DMA), `tset_palette` (the file's colours to the VIC). Load the file at boot with `load_to_attic` to `TSET_ATTIC`. `private/examples/tsetdemo.asm` |
 | `palette.asm` | video_fcm | `pal_set`, `pal_set_level` (brightness 0-255), `pal_fade_out` / `pal_fade_in` |
 | `audio.asm` | – | `audio_init` (mixer routing), `audio_play` / `audio_stop` (samples on any channel), `stream_start` / `stream_frame` (long 8-bit or packed 4-bit audio from attic) |
 | `sid.asm` | – | `sid_init`, `sfx_play`, `sfx_frame`: table-driven SID effects; `SID_MIRROR` = a second SID's address sends every write there too, for both speakers |
@@ -71,6 +72,7 @@ Override any default by defining the symbol before the `.include` (the defaults 
 | Static HUD rows | `$4C800` | Only when `FB_ROWS` < 25 |
 | Unpack buffer | `$40000` | `unpack.asm`, boot only |
 | Overlay window | `$8000`-`$CFFF` | `overlay.asm` (`OVL_BASE` / `OVL_END`); the resident part must end below it |
+| Tileset | `$8300000` | `tileset.asm` (`TSET_ATTIC`): the MCTS file, up to 64 KB |
 | Overlays in attic | `$8700000` + n × `$10000` | `overlay.asm` (`OVL_ATTIC`), up to 16 |
 | Background cache | `$8100000` | `fcm_cache.asm`, 64,000 bytes. Not in bank 1: `$1F800`-`$1FFFF` is colour RAM |
 | Attic | `$8000000`-`$87FFFFF` | 8 MB |
@@ -187,5 +189,5 @@ needs. `docs/MEGA65_NOTES.md` section 11 has the rest of what was learned.
 | SAM speech into an audio-DMA ring | `megasam/src` |
 | IFF ILBM load/save (ByteRun1) | `deluxepaint65/src/overlays/ovr-iff.asm` |
 | Signed hardware maths, star field, 3D wireframe | `mega-elite/src/elite_math.asm`, `stars.asm`, `render.asm` |
-| Tile editor on the MEGA65 (640x200, mouse, menus and dialogs, pixel grid, RGB colour sliders, character/palette export as asm), editing MCTS tilesets (`tools/mcts.py`) | `mega-simcity/src/tile-edit.asm`, `te_gui.asm`, `te_mcts.asm`; loading a tileset and looking tiles up by ID: `mega-simcity/src/tileset_load.asm` (`tset_open`) |
+| Tile editor on the MEGA65 (640x200, mouse, menus and dialogs, pixel grid, RGB colour sliders, character/palette export as asm), editing MCTS tilesets (`tools/mcts.py`) | `mega-simcity/src/tile-edit.asm`, `te_gui.asm`, `te_mcts.asm` (loading tilesets is ported: `tileset.asm`) |
 | Returning cleanly to BASIC | `little-mega-people/src/engine/render.asm` (`screen_restore_basic`). Save the 4 CHARPTR bytes at boot: the font lives in WOM (`$FF7E000`) on real hardware. |
