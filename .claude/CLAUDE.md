@@ -54,7 +54,9 @@ first commit, so `private/`, `target/` and generated files stay out of the proje
     (`plat`); `private/examples/platdemo.asm` uses them all;
   - 50 Hz game ticks on PAL and NTSC (`system` `tick50`);
   - C64 graphics converters;
-  - 40/80-column text console;
+  - 40/80-column text console (25 or 50 rows);
+  - 640x400 screens (`v400`: 80x50 characters, a 256-colour framebuffer, 16-colour NCM;
+    `private/examples/v400demo.asm`);
   - a Windows 95-style GUI on the 640x200 screen (`lib/gui`: windows, menus, buttons, text
     boxes and areas, lists, drop-downs, text views, skins, cut and paste; from MegaNet;
     `private/examples/guidemo.asm`);
@@ -172,6 +174,9 @@ asking: build, run the harness, read the screenshot.
   get wrong in branchy code; prefer named labels. `--` can't be a label definition.
 - **`ldx #n-1 / ... / dex / bpl -` copies at most 128 bytes.** For longer blocks, count up with
   `inx / cpx #n / bne -`. This silently truncated the kfile trampoline.
+- **64tass's `<`, `>` and `` ` `` take the whole expression after them**: `` #`ADDR & $0f `` is
+  `` `(ADDR & $0f) `` = 0. Write `#(ADDR >> 16) & $0f`. Twice this sent a DMA to the wrong bank
+  (once wiping the program). And `//` is modulo, not division.
 - Macro parameters need defaults to be optional: `PRINT .macro a, b="", c=""`.
 - The library's private labels start with `l_`; don't use that prefix in projects.
 - There is no `cpx abs,x`, `cpy abs,x` or `ldx abs,x`. Copy the value to a base-page temp

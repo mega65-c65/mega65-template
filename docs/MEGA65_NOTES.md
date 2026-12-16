@@ -303,7 +303,11 @@ The multiplier's output is live: `MULTOUT` changes as soon as an input does. To 
 - 64tass's prefix operators `<`, `>` and `` ` `` apply to the whole expression after them:
   `` #`ADDR & $0f `` is the bank byte of `ADDR & $0f` (0), not the bank's low nibble, and
   `.cerror <ADDR != 0` tests `<(ADDR != 0)`. Write `#(ADDR >> 16) & $0f` and
-  `(ADDR & $ff) != 0`. A DMA from attic then read `$FF`s from the wrong bank.
+  `(ADDR & $ff) != 0`. A DMA from attic then read `$FF`s from the wrong bank. It struck again
+  in `lib/v400.asm`: `` ldy #`(ADDR) & $0f `` sent a 256,000-byte fill to bank 0 and wiped the
+  program (the CPU then sat in BRKs at the IRQ handler).
+- `//` is **modulo** in 64tass (deprecated; `%` is the new spelling), not integer division:
+  `/` already divides integers.
 - 64tass emits the 45GS02's 16-bit relative branches by itself when a branch is out of range, and labels inside a `.macro` are local to each expansion: big unrolled macros are fine.
 - A bare word on a line is a label, so a mistyped or non-existent no-operand instruction assembles without complaint and does nothing. `tzx` isn't a 45GS02 instruction (use `tza` / `tax`), and the only symptom was wrong behaviour at run time.
 
@@ -375,6 +379,8 @@ The multiplier's output is live: `MULTOUT` changes as soon as an input does. To 
 - **Measure before speeding up the pixels:** Lightsource's wireframes average 3 pixels a line, so a faster per-pixel loop gained nothing until the per-line set-up (clip tests, the address) was made cheap too. Time a run with the routine stubbed out (`rts`), then with the loop stubbed out, to see which half costs.
 
 - **640x200, 256 colours:** FCM with H640 (`$D031` bit 7), 80 chars a row (`$D05E` = 80, LINESTEP 160), 4000-byte screen RAM and 4000 bytes of colour RAM cleared. A framebuffer is 128,000 bytes: `$40000-$5F3FF`, and a second one fits in `$20000-$3F3FF` after `rom_unprotect`. `lib/fcm640.asm` lays the cells out row by row. Xemu shows a pixel 1 wide and 2 tall; on a 4:3 PAL display it is about 1.875 times taller than wide. [Xemu]
+
+- **640x400 (H640 + V400, `$D031` bits 7 and 3):** 80 x 50 cells, `VIC4_DISPROWS` = 50. Works in Xemu for 8-bit text, 16-bit FCM characters, an FCM framebuffer and NCM (`lib/v400.asm`, `lib/text.asm` with `text_rows` = 50, `private/examples/v400demo.asm`); the 400 lines fill the same display area as 200, each pixel one line tall (about square on a 4:3 display). Not yet seen on hardware. A 256-colour framebuffer is 256,000 bytes and only fits in chip RAM from `$20000` (over the ROM: `rom_unprotect`, no KERNAL after); NCM (16 colours a 16x8 cell) is 128,000 bytes and fits in `$40000-$5F3FF`. NCM: 40 screen entries a row (`CHRCOUNT` 40, LINESTEP 80), colour RAM byte 0 = `$08` per cell, byte 1's high nibble the cell's palette bank (pixel value v shows bank * 16 + v).
 
 - **A colour for every cell's foreground and background:** text modes have one background colour for the whole screen. In FCM, pixel value `$FF` draws in the cell's colour-RAM colour (book, Q-28). So render the font once per background with foreground pixels at `$FF`: the character number picks glyph and background, colour RAM picks the foreground. 256 glyphs x 8 backgrounds = 128 KB, which fills banks 4-5. Works at 80 columns (H640) in Xemu. `src/lib/tui/tui_screen.asm`.
 

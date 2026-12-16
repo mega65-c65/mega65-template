@@ -1,7 +1,10 @@
 ;=======================================================================================
 ; lib/text.asm - a text console without the KERNAL (from mega-python): 40 or 80
-; columns x 25 rows using the ROM character set, scrolling by DMA.
+; columns x 25 rows (or 50 rows, V400) using the ROM character set, scrolling by DMA.
 ;
+;   text_rows      25 (default) or 50: set before text_init. 50 rows turn on V400
+;                  (80 x 50 = 640x400 with 80 columns); the screen then takes 4000 bytes
+;                  from TEXT_SCREEN ($0800-$179F by default, over kstream's $1600)
 ;   text_init      A = 40 or 80: set the text mode (clears the screen). After #TAKEOVER;
 ;                  the font is read from the C65 ROM area (don't overwrite $29800 - e.g.
 ;                  with sprites - while using it)
@@ -28,6 +31,7 @@ TEXT_FONT       = $29800                ; ROM font with ASCII-friendly lower cas
 
 text_colour:    .byte 1
 text_cols:      .byte 40
+text_rows:      .byte 25
 text_row:       .byte 0
 text_col:       .byte 0
 l_txt_ptr:      .word 0                 ; screen address of the cursor
@@ -44,18 +48,22 @@ text_init:
         lda #0
         sta VIC4_CTRL                   ; 8-bit screen codes, no full colour
         lda VIC3_CTRL
-        and #%01010111                  ; H320, no ATTR (keep 40 MHz)
+        and #%01010111                  ; H320, V200, no ATTR (keep 40 MHz)
         ldx text_cols
         cpx #80
         bne +
         ora #%10000000                  ; H640
++       ldx text_rows
+        cpx #50
+        bne +
+        ora #%00001000                  ; V400
 +       sta VIC3_CTRL
         lda text_cols
         sta VIC4_LINESTEP
         sta VIC4_CHRCOUNT
         lda #0
         sta VIC4_LINESTEP+1
-        lda #25
+        lda text_rows
         sta VIC4_DISPROWS
         lda #<TEXT_SCREEN
         sta VIC4_SCRNPTR
@@ -84,9 +92,20 @@ text_clear:
         sta tmp4
         lda #>TEXT_SCREEN
         sta tmp4+1
-        lda #<2000
+        lda text_rows                   ; rows * cols
+        sta MULTINA
+        lda text_cols
+        sta MULTINB
+        lda #0
+        sta MULTINA+1
+        sta MULTINA+2
+        sta MULTINA+3
+        sta MULTINB+1
+        sta MULTINB+2
+        sta MULTINB+3
+        lda MULTOUT
         sta tmp5
-        lda #>2000
+        lda MULTOUT+1
         sta tmp5+1
         lda #32
         ldx #0
@@ -195,11 +214,12 @@ l_txt_newline:
         sta text_col
         inc text_row
         lda text_row
-        cmp #25
+        cmp text_rows
         bcc +
         jsr l_txt_scroll
-        lda #24
-        sta text_row
+        ldx text_rows
+        dex
+        stx text_row
 +       jmp l_txt_sync
 
 ; scroll screen and colour RAM up one line
@@ -242,8 +262,9 @@ l_txt_scroll:
         jsr l_txt_movelen
         jsr dma_copy_far
         ; clear the last line
-        lda #24
-        sta text_row
+        ldx text_rows
+        dex
+        stx text_row
         lda #0
         sta text_col
         jsr l_txt_sync
@@ -267,12 +288,13 @@ l_txt_scroll:
         ldx #$ff
         ldy #$08
         jmp dma_fill
-; tmp5 = 24 * cols
+; tmp5 = (rows - 1) * cols
 l_txt_movelen:
         lda text_cols
         sta MULTINA
-        lda #24
-        sta MULTINB
+        ldx text_rows
+        dex
+        stx MULTINB
         lda #0
         sta MULTINA+1
         sta MULTINB+1
