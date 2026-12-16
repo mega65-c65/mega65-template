@@ -1,0 +1,661 @@
+
+; 64tass Turbo Assembler Macro V1.60.3243 listing file
+; 64tass.exe -C -I src --line-numbers --cbm-prg -l target\mega-project.lbl -L target\mega-project.lst -o target\mega-project src\main.asm
+; Sat Nov 28 22:37:18 2026
+
+;Line	;Offset	;Hex		;Monitor	;Source
+
+:1	;******  Processing input file: src\main.asm
+
+
+:2	;******  Processing file: src\platform.asm
+
+4	=$d011					VIC_CTRL1               = $D011         ; bit7 = raster bit 8, bit4 = DEN
+5	=$d012					VIC_RASTER              = $D012
+6	=$d019					VIC_IRQ_STATUS          = $D019
+7	=$d01a					VIC_IRQ_MASK            = $D01A
+8	=$d020					BORDERCOL               = $D020
+9	=$d021					BACKCOL                 = $D021
+10	=$d02f					VIC4_KEY                = $D02F         ; write $47,$53 to unlock VIC-IV
+11	=$d030					VIC3_ROMBANK            = $D030
+12	=$d031					VIC3_CTRL               = $D031         ; bit6 = 40 MHz, bit7 = H640
+13	=$d04c					VIC4_TEXTXPOS           = $D04C         ; 12 bit, H640 units
+14	=$d04e					VIC4_TEXTYPOS           = $D04E
+15	=$d054					VIC4_CTRL               = $D054         ; bit0 CHR16, bit2 FCLRHI
+16	=$d058					VIC4_LINESTEP           = $D058         ; bytes per screen row
+17	=$d05c					VIC4_SDBDRWD            = $D05C         ; side border width
+18	=$d05d					VIC4_HOTREG             = $D05D         ; bit7 = hot registers
+19	=$d05e					VIC4_CHRCOUNT           = $D05E
+20	=$d060					VIC4_SCRNPTR            = $D060         ; 28 bit
+21	=$d064					VIC4_COLPTR             = $D064
+22	=$d07b					VIC4_DISPROWS           = $D07B
+24	=$d068					VIC4_CHARPTR            = $D068         ; 24 bit charset address (text modes)
+27	=$d000					SPR_XLO                 = $D000         ; sprite n X = $D000 + 2n, Y = $D001 + 2n
+28	=$d010					SPR_XMSB                = $D010         ; X bit 8, one bit per sprite
+29	=$d015					SPR_ENABLE              = $D015
+30	=$d017					SPR_YEXP                = $D017
+31	=$d01b					SPR_PRIO                = $D01B         ; 1 = behind the foreground
+32	=$d01c					SPR_MC                  = $D01C
+33	=$d01d					SPR_XEXP                = $D01D
+34	=$d025					SPR_MC1                 = $D025
+35	=$d026					SPR_MC2                 = $D026
+36	=$d027					SPR_COLOR               = $D027         ; + n
+37	=$d05f					SPR_XMSB9               = $D05F         ; X bit 9 (VIC-IV)
+38	=$d06c					SPR_PTRLO               = $D06C         ; 16-bit sprite pointer table address
+39	=$d06d					SPR_PTRHI               = $D06D
+40	=$d06e					SPR_PTRBNK              = $D06E         ; bit 7 = 16-bit pointers
+41	=$d06b					SPR_16COL               = $D06B         ; 16-colour sprite enable (NOT a charset register)
+42	=$d077					SPR_YMSB8               = $D077
+43	=$d078					SPR_YMSB9               = $D078
+45	=$d60f					PLATFORM_FLAGS          = $D60F         ; bit 5 set on real hardware, clear in Xemu
+46	=$d610					ASCIIKEY                = $D610         ; hardware typing queue (write to dequeue)
+47	=$d620					POT_P1X                 = $D620         ; 1351 mouse / paddles, port 1
+48	=$d621					POT_P1Y                 = $D621
+49	=$d622					POT_P2X                 = $D622         ; port 2
+50	=$d623					POT_P2Y                 = $D623
+51	=$ffd7110				RTC_BASE                = $FFD7110      ; real-time clock (BCD; see lib/rtc.asm)
+52	=$d7ef					HWRNG                   = $D7EF         ; hardware random number; ready = $D7FE bit 7
+53	=$d7fe					HWRNG_READY             = $D7FE
+54	=$ff80000				COLOUR_RAM              = $FF80000
+56	=$d400					SID1                    = $D400
+57	=$d711					AUD_CTRL                = $D711         ; bit7 = audio DMA enable
+58	=$d720					AUD_CH0                 = $D720         ; channel n at $D720 + n * 16
+59	=$d71c					AUD_RVOL                = $D71C         ; channel n volume on the other side: $D71C + n
+60	=$d6f4					MIX_SEL                 = $D6F4
+61	=$d6f5					MIX_DATA                = $D6F5
+62	=$d768					DIVOUT                  = $D768         ; 32.32 quotient of MULTINA / MULTINB
+63	=$d70f					DIVBUSY                 = $D70F         ; bit 7
+65	=$dc00					CIA1_PRA                = $DC00
+66	=$dc01					CIA1_PRB                = $DC01
+67	=$dc02					CIA1_DDRA               = $DC02
+68	=$dc03					CIA1_DDRB               = $DC03
+69	=$dc0d					CIA1_ICR                = $DC0D
+70	=$dd0d					CIA2_ICR                = $DD0D
+72	=$d770					MULTINA                 = $D770
+73	=$d774					MULTINB                 = $D774
+74	=$d778					MULTOUT                 = $D778
+76	=$d705					DMA_ADDRLSB_ETRIG       = $D705
+77	=$d701					DMA_ADDRMSB             = $D701
+78	=$d702					DMA_ADDRBANK            = $D702
+79	=$d704					DMA_ADDRMB              = $D704
+80	=$0b					DMAOPT_F018B            = $0B
+81	=$80					DMAOPT_SRC_MB           = $80
+82	=$81					DMAOPT_DST_MB           = $81
+83	=$85					DMAOPT_DST_STEP_INT     = $85
+84	=$06					DMAOPT_TRANSP_OFF       = $06
+85	=$07					DMAOPT_TRANSP_ON        = $07
+86	=$86					DMAOPT_TRANSP_VAL       = $86
+87	=$00					DMAOPT_END              = $00
+88	=$00					DMACMD_COPY             = $00
+89	=$03					DMACMD_FILL             = $03
+91	=$d640					HTRAP00                 = $D640
+92	=$2e					HYPPO_SETNAME           = $2E
+93	=$40					HYPPO_D81ATTACH0        = $40
+95	=$ff6b					KERNAL_SETBNK           = $FF6B
+96	=$ffba					KERNAL_SETLFS           = $FFBA
+97	=$ffbd					KERNAL_SETNAM           = $FFBD
+98	=$ffd5					KERNAL_LOAD             = $FFD5
+99	=$ffd8					KERNAL_SAVE             = $FFD8
+100	=$ffd2					KERNAL_CHROUT           = $FFD2
+102	=$50000					STAGE                   = $50000        ; boot staging buffer for KERNAL loads (<= 60 KB)
+103	=$8000000				ATTIC                   = $8000000
+
+:1	;******  Return to file: src\main.asm
+
+
+:3	;******  Processing file: src\lib/zp.asm
+
+8	>0002					ptr0:           .dword ?                ; 32-bit pointers for lda [ptr],z
+9	>0006					ptr1:           .dword ?                ; dma_copy_far source
+10	>000a					ptr2:           .dword ?                ; dma_copy_far destination
+11	>000e					tmp0:           .byte ?                 ; scratch: any library call may change tmp0-tmp7
+12	>000f					tmp1:           .byte ?
+13	>0010					tmp2:           .byte ?
+14	>0011					tmp3:           .byte ?
+15	>0012					tmp4:           .word ?
+16	>0014					tmp5:           .word ?                 ; byte counts for dma_copy_far / dma_fill
+17	>0016					tmp6:           .word ?
+18	>0018					tmp7:           .word ?
+19	>001a					txt_ptr:        .word ?                 ; string pointer (print)
+20	>001c					frame_count:    .byte ?                 ; +1 every frame (lib/system.asm IRQ)
+21	>001d					joy:            .byte ?                 ; lib/input.asm: held now
+22	>001e					joy_prev:       .byte ?                 ;   held last read
+23	>001f					joy_new:        .byte ?                 ;   pressed since last read
+25	>0020					flip_req:       .byte ?                 ; 0 none, 1 show A, 2 show B (done in the IRQ)
+26	>0021					back_buf:       .byte ?                 ; buffer being drawn (0/1)
+27	>0022					fb_bank:        .byte ?                 ; its chip-RAM bank
+28	>0023					bs_id:          .byte ?                 ; blit_sprite arguments
+29	>0024					bs_x:           .word ?
+30	>0026					bs_y:           .word ?
+31	>0028					bw0:            .byte ?
+32	>0029					bsrc:           .dword ?
+33	>002d					rstart:         .byte ?
+34	>002e					rcount:         .byte ?
+35	>002f					dyrow:          .word ?
+36	>0031					cxl:            .word ?
+38	>0033					ftext_x:        .word ?                 ; text position (pixels)
+39	>0035					ftext_str:      .word ?                 ; string being drawn
+40	>0037					ftext_glyph:    .word ?                 ; font bitmap of the current character
+41	>0039					ftext_fb:       .dword ?                ; framebuffer pointer for [ftext_fb],z
+43	>003d					aptr:           .dword ?
+44	>0041					rptr:           .dword ?
+45	.0045					LIB_ZP_END:
+
+:1	;******  Return to file: src\main.asm
+
+
+:4	;******  Processing file: src\zp.asm
+
+6	.0045					zp_end:
+
+:1	;******  Return to file: src\main.asm
+
+38	>2001	0f 20 ea 07			        .word (+), 2026
+39	>2005	fe 02 30			        .byte $fe, $02, $30
+40	>2008	3a				        .byte ':'
+41	>2009	9e				        .byte $9e
+42	>200a	38 32 31 30			        .text "8210"
+43	>200e	00				        .byte 0
+44	>200f	00 00				+       .word 0
+47	.2012					entry:
+48	.2012	d8		cld		        cld
+20:5	.2013	78		sei		        sei
+21	.2014	a9 41		lda #$41	        lda #65
+22	.2016	85 00		sta $00		        sta $00                         ; 40 MHz
+23	.2018	a9 47		lda #$47	        lda #$47
+24	.201a	8d 2f d0	sta $d02f	        sta VIC4_KEY
+25	.201d	a9 53		lda #$53	        lda #$53
+26	.201f	8d 2f d0	sta $d02f	        sta VIC4_KEY
+27	.2022	a9 00		lda #$00	        lda #0                          ; no MAP: legacy banking decides everything
+28	.2024	aa		tax		        tax
+29	.2025	a8		tay		        tay
+30	.2026	4b		taz		        taz
+31	.2027	5c		map		        map
+32	.2028	ea		nop		        eom
+33	.2029	a9 35		lda #$35	        lda #$35                        ; RAM everywhere except I/O at $D000
+34	.202b	85 01		sta $01		        sta $01
+35	.202d	a9 04		lda #$04	        lda #%00000100                  ; no C65 ROMs; colours 0-15 from the RAM palette
+36	.202f	8d 30 d0	sta $d030	        sta VIC3_ROMBANK
+37	.2032	a2 ff		ldx #$ff	        ldx #$ff
+38	.2034	9a		txs		        txs
+39	.2035	a9 00		lda #$00	        lda #0
+40	.2037	5b		tad		        tab                             ; base page = $00xx
+41	.2038	a9 ff		lda #$ff	        lda #$ff                        ; the 40 MHz switch can disturb these:
+42	.203a	8d 02 dc	sta $dc02	        sta CIA1_DDRA                   ; port A out (keyboard columns)
+43	.203d	a9 00		lda #$00	        lda #0
+44	.203f	8d 03 dc	sta $dc03	        sta CIA1_DDRB                   ; port B in
+45	.2042	8d 04 d7	sta $d704	        sta DMA_ADDRMB
+46	.2045	8d 02 d7	sta $d702	        sta DMA_ADDRBANK
+54:1	.2048	20 5d 20	jsr $205d	        jsr irq_install
+55	.204b	58		cli		        cli
+57	.204c					main_loop:
+58	.204c	20 e7 20	jsr $20e7	        jsr wait_frame
+59	.204f	20 7b 22	jsr $227b	        jsr read_input
+60	.2052	a5 1f		lda $1f		        lda joy_new
+61	.2054	29 10		and #$10	        and #JOY_FIRE                   ; fire: next border colour
+62	.2056	f0 f4		beq $204c	        beq main_loop
+63	.2058	ee 20 d0	inc $d020	        inc BORDERCOL
+64	.205b	80 ef		bra $204c	        bra main_loop
+
+:5	;******  Processing file: src\lib/system.asm
+
+17	=250					IRQ_LINE        = 250                   ; below the 25 text rows (PAL); change per project
+49	.205d					irq_install:
+50	.205d	a9 7f		lda #$7f	        lda #$7f
+51	.205f	8d 0d dc	sta $dc0d	        sta CIA1_ICR
+52	.2062	8d 0d dd	sta $dd0d	        sta CIA2_ICR
+53	.2065	ad 0d dc	lda $dc0d	        lda CIA1_ICR
+54	.2068	ad 0d dd	lda $dd0d	        lda CIA2_ICR
+55	.206b	a9 9b		lda #$9b	        lda #<l_irq_handler
+56	.206d	8d fe ff	sta $fffe	        sta $fffe
+57	.2070	a9 20		lda #$20	        lda #>l_irq_handler
+58	.2072	8d ff ff	sta $ffff	        sta $ffff
+59	.2075	a9 b2		lda #$b2	        lda #<l_nmi_handler
+60	.2077	8d fa ff	sta $fffa	        sta $fffa
+61	.207a	a9 20		lda #$20	        lda #>l_nmi_handler
+62	.207c	8d fb ff	sta $fffb	        sta $fffb
+63	.207f	a9 fa		lda #$fa	        lda #<IRQ_LINE
+64	.2081	8d 12 d0	sta $d012	        sta VIC_RASTER
+65	.2084	ad 11 d0	lda $d011	        lda VIC_CTRL1
+66	.2087	29 7f		and #$7f	        and #$7f
+67	.2089	09 00		ora #$00	        ora #(>IRQ_LINE) << 7
+68	.208b	8d 11 d0	sta $d011	        sta VIC_CTRL1
+69	.208e	a9 01		lda #$01	        lda #1
+70	.2090	8d 1a d0	sta $d01a	        sta VIC_IRQ_MASK
+71	.2093	a9 ff		lda #$ff	        lda #$ff
+72	.2095	8d 19 d0	sta $d019	        sta VIC_IRQ_STATUS
+73	.2098	60		rts		        rts
+75	>2099	00 00				irq_hook:       .word 0
+77	.209b					l_irq_handler:
+78	.209b	48		pha		        pha
+79	.209c	da		phx		        phx
+80	.209d	5a		phy		        phy
+81	.209e	db		phz		        phz
+82	.209f	a9 ff		lda #$ff	        lda #$ff
+83	.20a1	8d 19 d0	sta $d019	        sta VIC_IRQ_STATUS
+84	.20a4	e6 1c		inc $1c		        inc frame_count
+85	.20a6	ad 9a 20	lda $209a	        lda irq_hook+1
+86	.20a9	f0 03		beq $20ae	        beq +
+87	.20ab	20 b3 20	jsr $20b3	        jsr l_irq_call
+88	.20ae	fb		plz		+       plz
+89	.20af	7a		ply		        ply
+90	.20b0	fa		plx		        plx
+91	.20b1	68		pla		        pla
+92	.20b2					l_nmi_handler:
+93	.20b2	40		rti		        rti
+94	.20b3					l_irq_call:
+95	.20b3	6c 99 20	jmp ($2099)	        jmp (irq_hook)
+99	.20b6					rom_unprotect:
+100	.20b6	20 c2 20	jsr $20c2	        jsr l_rom_writable
+101	.20b9	b0 06		bcs $20c1	        bcs +
+102	.20bb	a9 70		lda #$70	        lda #$70
+103	.20bd	8d 40 d6	sta $d640	        sta HTRAP00
+104	.20c0	b8		clv		        clv
+105	.20c1	60		rts		+       rts
+106	.20c2					l_rom_writable:
+107	.20c2	a9 ff		lda #$ff	        lda #$ff
+108	.20c4	85 02		sta $02		        sta ptr0
+109	.20c6	85 03		sta $03		        sta ptr0+1
+110	.20c8	a9 02		lda #$02	        lda #$02
+111	.20ca	85 04		sta $04		        sta ptr0+2
+112	.20cc	a9 00		lda #$00	        lda #0
+113	.20ce	85 05		sta $05		        sta ptr0+3
+114	.20d0	a3 00		ldz #$00	        ldz #0
+115	.20d2	ea		nop		        lda [ptr0],z
+	.20d3	b2 02		lda ($02),z
+116	.20d5	49 5a		eor #$5a	        eor #$5a
+117	.20d7	85 0e		sta $0e		        sta tmp0
+118	.20d9	ea		nop		        sta [ptr0],z
+	.20da	92 02		sta ($02),z
+119	.20dc	ea		nop		        lda [ptr0],z
+	.20dd	b2 02		lda ($02),z
+120	.20df	c5 0e		cmp $0e		        cmp tmp0
+121	.20e1	f0 02		beq $20e5	        beq +
+122	.20e3	18		clc		        clc
+123	.20e4	60		rts		        rts
+124	.20e5	38		sec		+       sec
+125	.20e6	60		rts		        rts
+127	.20e7					wait_frame:
+128	.20e7	a5 1c		lda $1c		        lda frame_count
+129	.20e9	c5 1c		cmp $1c		-       cmp frame_count                 ; (a memory read: audio DMA needs idle cycles)
+130	.20eb	f0 fc		beq $20e9	        beq -
+131	.20ed	60		rts		        rts
+
+:1	;******  Return to file: src\main.asm
+
+
+:6	;******  Processing file: src\lib/dma.asm
+
+25	.20ee					dma_init:
+26	.20ee	a9 00		lda #$00	        lda #0
+27	.20f0	8d 04 d7	sta $d704	        sta DMA_ADDRMB
+28	.20f3	8d 02 d7	sta $d702	        sta DMA_ADDRBANK
+29	.20f6	60		rts		        rts
+34	.20f7					dma_job:
+35	>20f7	0b				        .byte DMAOPT_F018B
+36	>20f8	80				        .byte DMAOPT_SRC_MB
+37	.20f9					dmaj_src_mb:
+38	>20f9	00				        .byte 0
+39	>20fa	81				        .byte DMAOPT_DST_MB
+40	.20fb					dmaj_dst_mb:
+41	>20fb	00				        .byte 0
+42	.20fc					dmaj_transp:
+43	>20fc	06				        .byte DMAOPT_TRANSP_OFF         ; source bytes of 0; put OFF back afterwards
+44	>20fd	86 00				        .byte DMAOPT_TRANSP_VAL, 0
+45	>20ff	00				        .byte DMAOPT_END
+46	.2100					dmaj_cmd:
+47	>2100	00				        .byte DMACMD_COPY
+48	.2101					dmaj_count:
+49	>2101	00 00				        .word 0
+50	.2103					dmaj_src:
+51	>2103	00 00				        .word 0
+52	.2105					dmaj_src_bank:
+53	>2105	00				        .byte 0
+54	.2106					dmaj_dst:
+55	>2106	00 00				        .word 0
+56	.2108					dmaj_dst_bank:
+57	>2108	00				        .byte 0
+58	>2109	00				        .byte 0
+59	>210a	00 00				        .word 0
+61	.210c					dma_go:
+19	.210c	a9 20		lda #$20	        lda #>dma_job
+20	.210e	8d 01 d7	sta $d701	        sta DMA_ADDRMSB
+21	.2111	a9 f7		lda #$f7	        lda #<dma_job
+22	.2113	8d 05 d7	sta $d705	        sta DMA_ADDRLSB_ETRIG
+63	.2116	60		rts		        rts
+69	.2117					dma_blit:
+70	>2117	0b				        .byte DMAOPT_F018B
+71	>2118	80				        .byte DMAOPT_SRC_MB
+72	.2119					dmab_src_mb:
+73	>2119	00				        .byte 0
+74	>211a	81 00				        .byte DMAOPT_DST_MB, 0
+75	>211c	85 08				        .byte DMAOPT_DST_STEP_INT, 8
+76	>211e	07				        .byte DMAOPT_TRANSP_ON
+77	>211f	86 00				        .byte DMAOPT_TRANSP_VAL, 0
+78	>2121	00				        .byte DMAOPT_END
+79	>2122	00				        .byte DMACMD_COPY
+80	.2123					dmab_count:
+81	>2123	00 00				        .word 0
+82	.2125					dmab_src:
+83	>2125	00 00				        .word 0
+84	.2127					dmab_src_bank:
+85	>2127	00				        .byte 0
+86	.2128					dmab_dst:
+87	>2128	00 00				        .word 0
+88	.212a					dmab_dst_bank:
+89	>212a	00				        .byte 0
+90	>212b	00				        .byte 0
+91	>212c	00 00				        .word 0
+96	.212e					dma_fill:
+97	.212e	8d 03 21	sta $2103	        sta dmaj_src
+98	.2131	8e fb 20	stx $20fb	        stx dmaj_dst_mb
+99	.2134	8c 08 21	sty $2108	        sty dmaj_dst_bank
+100	.2137	a9 03		lda #$03	        lda #DMACMD_FILL
+101	.2139	8d 00 21	sta $2100	        sta dmaj_cmd
+102	.213c	a9 00		lda #$00	        lda #0
+103	.213e	8d f9 20	sta $20f9	        sta dmaj_src_mb
+104	.2141	8d 04 21	sta $2104	        sta dmaj_src+1
+105	.2144	8d 05 21	sta $2105	        sta dmaj_src_bank
+106	.2147	a5 12		lda $12		        lda tmp4
+107	.2149	8d 06 21	sta $2106	        sta dmaj_dst
+108	.214c	a5 13		lda $13		        lda tmp4+1
+109	.214e	8d 07 21	sta $2107	        sta dmaj_dst+1
+110	.2151	a5 14		lda $14		        lda tmp5
+111	.2153	8d 01 21	sta $2101	        sta dmaj_count
+112	.2156	a5 15		lda $15		        lda tmp5+1
+113	.2158	8d 02 21	sta $2102	        sta dmaj_count+1
+114	.215b	20 0c 21	jsr $210c	        jsr dma_go
+115	.215e	a9 00		lda #$00	        lda #DMACMD_COPY
+116	.2160	8d 00 21	sta $2100	        sta dmaj_cmd
+117	.2163	60		rts		        rts
+125	.2164					dma_copy_far:
+127	.2164	a2 04		ldx #$04	        ldx #ptr2 - ptr1
+128	.2166	20 41 22	jsr $2241	        jsr l_dcf_room
+129	.2169	85 0f		sta $0f		        sta tmp1                        ; destination: tmp1 (0 = under 64 KB) : tmp6
+130	.216b	a5 16		lda $16		        lda tmp6
+131	.216d	85 18		sta $18		        sta tmp7
+132	.216f	a5 17		lda $17		        lda tmp6+1
+133	.2171	85 19		sta $19		        sta tmp7+1
+134	.2173	a2 00		ldx #$00	        ldx #0
+135	.2175	20 41 22	jsr $2241	        jsr l_dcf_room                   ; source: A : tmp6
+136	.2178	d0 12		bne $218c	        bne l_dcf_dst                    ; source has >= 64 KB room: the destination decides
+137	.217a	a5 0f		lda $0f		        lda tmp1
+138	.217c	d0 1a		bne $2198	        bne l_dcf_min                    ; destination has >= 64 KB: source room stands
+139	.217e	a5 19		lda $19		        lda tmp7+1                      ; both under 64 KB: take the smaller
+140	.2180	c5 17		cmp $17		        cmp tmp6+1
+141	.2182	90 08		bcc $218c	        bcc l_dcf_dst
+142	.2184	d0 12		bne $2198	        bne l_dcf_min
+143	.2186	a5 18		lda $18		        lda tmp7
+144	.2188	c5 16		cmp $16		        cmp tmp6
+145	.218a	b0 0c		bcs $2198	        bcs l_dcf_min
+146	.218c					l_dcf_dst:
+147	.218c	a5 0f		lda $0f		        lda tmp1
+148	.218e	d0 6f		bne $21ff	        bne l_dcf_one                    ; both have >= 64 KB room: fits
+149	.2190	a5 18		lda $18		        lda tmp7
+150	.2192	85 16		sta $16		        sta tmp6
+151	.2194	a5 19		lda $19		        lda tmp7+1
+152	.2196	85 17		sta $17		        sta tmp6+1
+153	.2198					l_dcf_min:
+155	.2198	a5 17		lda $17		        lda tmp6+1
+156	.219a	c5 15		cmp $15		        cmp tmp5+1
+157	.219c	90 08		bcc $21a6	        bcc l_dcf_split
+158	.219e	d0 5f		bne $21ff	        bne l_dcf_one
+159	.21a0	a5 16		lda $16		        lda tmp6
+160	.21a2	c5 14		cmp $14		        cmp tmp5
+161	.21a4	b0 59		bcs $21ff	        bcs l_dcf_one
+162	.21a6					l_dcf_split:
+164	.21a6	a5 14		lda $14		        lda tmp5
+165	.21a8	48		pha		        pha
+166	.21a9	a5 15		lda $15		        lda tmp5+1
+167	.21ab	48		pha		        pha
+168	.21ac	a5 16		lda $16		        lda tmp6
+169	.21ae	85 14		sta $14		        sta tmp5
+170	.21b0	a5 17		lda $17		        lda tmp6+1
+171	.21b2	85 15		sta $15		        sta tmp5+1
+172	.21b4	20 ff 21	jsr $21ff	        jsr l_dcf_job
+174	.21b7	18		clc		        clc
+175	.21b8	a5 06		lda $06		        lda ptr1
+176	.21ba	65 16		adc $16		        adc tmp6
+177	.21bc	85 06		sta $06		        sta ptr1
+178	.21be	a5 07		lda $07		        lda ptr1+1
+179	.21c0	65 17		adc $17		        adc tmp6+1
+180	.21c2	85 07		sta $07		        sta ptr1+1
+181	.21c4	a5 08		lda $08		        lda ptr1+2
+182	.21c6	69 00		adc #$00	        adc #0
+183	.21c8	85 08		sta $08		        sta ptr1+2
+184	.21ca	a5 09		lda $09		        lda ptr1+3
+185	.21cc	69 00		adc #$00	        adc #0
+186	.21ce	85 09		sta $09		        sta ptr1+3
+187	.21d0	18		clc		        clc
+188	.21d1	a5 0a		lda $0a		        lda ptr2
+189	.21d3	65 16		adc $16		        adc tmp6
+190	.21d5	85 0a		sta $0a		        sta ptr2
+191	.21d7	a5 0b		lda $0b		        lda ptr2+1
+192	.21d9	65 17		adc $17		        adc tmp6+1
+193	.21db	85 0b		sta $0b		        sta ptr2+1
+194	.21dd	a5 0c		lda $0c		        lda ptr2+2
+195	.21df	69 00		adc #$00	        adc #0
+196	.21e1	85 0c		sta $0c		        sta ptr2+2
+197	.21e3	a5 0d		lda $0d		        lda ptr2+3
+198	.21e5	69 00		adc #$00	        adc #0
+199	.21e7	85 0d		sta $0d		        sta ptr2+3
+200	.21e9	68		pla		        pla
+201	.21ea	85 15		sta $15		        sta tmp5+1
+202	.21ec	68		pla		        pla
+203	.21ed	85 14		sta $14		        sta tmp5
+204	.21ef	38		sec		        sec
+205	.21f0	a5 14		lda $14		        lda tmp5
+206	.21f2	e5 16		sbc $16		        sbc tmp6
+207	.21f4	85 14		sta $14		        sta tmp5
+208	.21f6	a5 15		lda $15		        lda tmp5+1
+209	.21f8	e5 17		sbc $17		        sbc tmp6+1
+210	.21fa	85 15		sta $15		        sta tmp5+1
+211	.21fc	4c 64 21	jmp $2164	        jmp dma_copy_far                ; the rest may cross the other pointer's boundary
+212	.21ff					l_dcf_one:
+213	.21ff					l_dcf_job:
+214	.21ff	a5 14		lda $14		        lda tmp5
+215	.2201	05 15		ora $15		        ora tmp5+1
+216	.2203	f0 3b		beq $2240	        beq +
+217	.2205	a5 14		lda $14		        lda tmp5
+218	.2207	8d 01 21	sta $2101	        sta dmaj_count
+219	.220a	a5 15		lda $15		        lda tmp5+1
+220	.220c	8d 02 21	sta $2102	        sta dmaj_count+1
+221	.220f	a5 06		lda $06		        lda ptr1
+222	.2211	8d 03 21	sta $2103	        sta dmaj_src
+223	.2214	a5 07		lda $07		        lda ptr1+1
+224	.2216	8d 04 21	sta $2104	        sta dmaj_src+1
+225	.2219	a5 08		lda $08		        lda ptr1+2
+226	.221b	29 0f		and #$0f	        and #$0f
+227	.221d	8d 05 21	sta $2105	        sta dmaj_src_bank
+228	.2220	20 59 22	jsr $2259	        jsr l_dcf_mb1
+229	.2223	8d f9 20	sta $20f9	        sta dmaj_src_mb
+230	.2226	a5 0a		lda $0a		        lda ptr2
+231	.2228	8d 06 21	sta $2106	        sta dmaj_dst
+232	.222b	a5 0b		lda $0b		        lda ptr2+1
+233	.222d	8d 07 21	sta $2107	        sta dmaj_dst+1
+234	.2230	a5 0c		lda $0c		        lda ptr2+2
+235	.2232	29 0f		and #$0f	        and #$0f
+236	.2234	8d 08 21	sta $2108	        sta dmaj_dst_bank
+237	.2237	20 6a 22	jsr $226a	        jsr l_dcf_mb2
+238	.223a	8d fb 20	sta $20fb	        sta dmaj_dst_mb
+239	.223d	4c 0c 21	jmp $210c	        jmp dma_go
+240	.2240	60		rts		+       rts
+243	.2241					l_dcf_room:
+244	.2241	b5 08		lda $08,x	        lda ptr1+2,x
+245	.2243	29 0f		and #$0f	        and #$0f
+246	.2245	85 0e		sta $0e		        sta tmp0
+247	.2247	38		sec		        sec
+248	.2248	a9 00		lda #$00	        lda #0
+249	.224a	f5 06		sbc $06,x	        sbc ptr1,x
+250	.224c	85 16		sta $16		        sta tmp6
+251	.224e	a9 00		lda #$00	        lda #0
+252	.2250	f5 07		sbc $07,x	        sbc ptr1+1,x
+253	.2252	85 17		sta $17		        sta tmp6+1
+254	.2254	a9 10		lda #$10	        lda #$10
+255	.2256	e5 0e		sbc $0e		        sbc tmp0
+256	.2258	60		rts		        rts
+258	.2259					l_dcf_mb1:
+259	.2259	a5 09		lda $09		        lda ptr1+3
+260	.225b	0a		asl a		        asl
+261	.225c	0a		asl a		        asl
+262	.225d	0a		asl a		        asl
+263	.225e	0a		asl a		        asl
+264	.225f	85 0e		sta $0e		        sta tmp0
+265	.2261	a5 08		lda $08		        lda ptr1+2
+266	.2263	4a		lsr a		        lsr
+267	.2264	4a		lsr a		        lsr
+268	.2265	4a		lsr a		        lsr
+269	.2266	4a		lsr a		        lsr
+270	.2267	05 0e		ora $0e		        ora tmp0
+271	.2269	60		rts		        rts
+272	.226a					l_dcf_mb2:
+273	.226a	a5 0d		lda $0d		        lda ptr2+3
+274	.226c	0a		asl a		        asl
+275	.226d	0a		asl a		        asl
+276	.226e	0a		asl a		        asl
+277	.226f	0a		asl a		        asl
+278	.2270	85 0e		sta $0e		        sta tmp0
+279	.2272	a5 0c		lda $0c		        lda ptr2+2
+280	.2274	4a		lsr a		        lsr
+281	.2275	4a		lsr a		        lsr
+282	.2276	4a		lsr a		        lsr
+283	.2277	4a		lsr a		        lsr
+284	.2278	05 0e		ora $0e		        ora tmp0
+285	.227a	60		rts		        rts
+
+:1	;******  Return to file: src\main.asm
+
+
+:7	;******  Processing file: src\lib/input.asm
+
+13	=$01					JOY_UP          = $01
+14	=$02					JOY_DOWN        = $02
+15	=$04					JOY_LEFT        = $04
+16	=$08					JOY_RIGHT       = $08
+17	=$10					JOY_FIRE        = $10
+19	=$02					KEY_STOP        = $02
+21	.227b					read_input:
+22	.227b	a5 1d		lda $1d		        lda joy
+23	.227d	85 1e		sta $1e		        sta joy_prev
+25	.227f	a9 ff		lda #$ff	        lda #$ff
+26	.2281	8d 00 dc	sta $dc00	        sta CIA1_PRA
+27	.2284	ad 00 dc	lda $dc00	        lda CIA1_PRA                    ; port 2
+28	.2287	49 ff		eor #$ff	        eor #$ff
+29	.2289	29 1f		and #$1f	        and #$1f
+30	.228b	8d 6f 23	sta $236f	        sta joy_port2
+31	.228e	ad 01 dc	lda $dc01	        lda CIA1_PRB                    ; port 1
+32	.2291	49 ff		eor #$ff	        eor #$ff
+33	.2293	29 1f		and #$1f	        and #$1f
+34	.2295	8d 6e 23	sta $236e	        sta joy_port1
+35	.2298	a9 00		lda #$00	        lda #0
+36	.229a	85 0e		sta $0e		        sta tmp0                        ; keyboard bits
+38	.229c	a9 00		lda #$00	        lda #0
+39	.229e	8d 71 23	sta $2371	        sta key_extra
+40	.22a1	a9 fe		lda #$fe	        lda #%11111110                  ; column 0: CRSR right (bit2), CRSR down (bit7), RETURN (bit1)
+41	.22a3	20 60 23	jsr $2360	        jsr l_scan
+42	.22a6	85 0f		sta $0f		        sta tmp1
+43	.22a8	a9 bf		lda #$bf	        lda #%10111111                  ; column 6: right shift (bit4)
+44	.22aa	20 60 23	jsr $2360	        jsr l_scan
+45	.22ad	29 10		and #$10	        and #$10
+46	.22af	85 10		sta $10		        sta tmp2
+47	.22b1	a9 fd		lda #$fd	        lda #%11111101                  ; column 1: left shift (bit7), W (1), A (2), S (5)
+48	.22b3	20 60 23	jsr $2360	        jsr l_scan
+49	.22b6	85 11		sta $11		        sta tmp3
+50	.22b8	29 80		and #$80	        and #$80
+51	.22ba	05 10		ora $10		        ora tmp2
+52	.22bc	85 10		sta $10		        sta tmp2                        ; nonzero = a shift key is down
+53	.22be	a5 0f		lda $0f		        lda tmp1
+54	.22c0	29 04		and #$04	        and #$04                        ; CRSR right/left
+55	.22c2	f0 0c		beq $22d0	        beq +
+56	.22c4	a5 10		lda $10		        lda tmp2
+57	.22c6	f0 04		beq $22cc	        beq l_right
+58	.22c8	a9 04		lda #$04	        lda #JOY_LEFT
+59	.22ca	80 02		bra $22ce	        bra l_or1
+60	.22cc	a9 08		lda #$08	l_right: lda #JOY_RIGHT
+61	.22ce	04 0e		tsb $0e		l_or1:   tsb tmp0
+62	.22d0	a5 0f		lda $0f		+       lda tmp1
+63	.22d2	29 80		and #$80	        and #$80                        ; CRSR down/up
+64	.22d4	f0 0c		beq $22e2	        beq +
+65	.22d6	a5 10		lda $10		        lda tmp2
+66	.22d8	f0 04		beq $22de	        beq l_down
+67	.22da	a9 01		lda #$01	        lda #JOY_UP
+68	.22dc	80 02		bra $22e0	        bra l_or2
+69	.22de	a9 02		lda #$02	l_down:  lda #JOY_DOWN
+70	.22e0	04 0e		tsb $0e		l_or2:   tsb tmp0
+71	.22e2	a5 0f		lda $0f		+       lda tmp1
+72	.22e4	29 02		and #$02	        and #$02                        ; RETURN
+73	.22e6	f0 04		beq $22ec	        beq +
+74	.22e8	a9 10		lda #$10	        lda #JOY_FIRE
+75	.22ea	04 0e		tsb $0e		        tsb tmp0
+76	.22ec	a5 11		lda $11		+       lda tmp3
+77	.22ee	29 02		and #$02	        and #$02                        ; W
+78	.22f0	f0 04		beq $22f6	        beq +
+79	.22f2	a9 01		lda #$01	        lda #JOY_UP
+80	.22f4	04 0e		tsb $0e		        tsb tmp0
+81	.22f6	a5 11		lda $11		+       lda tmp3
+82	.22f8	29 04		and #$04	        and #$04                        ; A
+83	.22fa	f0 04		beq $2300	        beq +
+84	.22fc	a9 04		lda #$04	        lda #JOY_LEFT
+85	.22fe	04 0e		tsb $0e		        tsb tmp0
+86	.2300	a5 11		lda $11		+       lda tmp3
+87	.2302	29 20		and #$20	        and #$20                        ; S
+88	.2304	f0 04		beq $230a	        beq +
+89	.2306	a9 02		lda #$02	        lda #JOY_DOWN
+90	.2308	04 0e		tsb $0e		        tsb tmp0
+91	.230a	a9 fb		lda #$fb	+       lda #%11111011                  ; column 2: D (bit2)
+92	.230c	20 60 23	jsr $2360	        jsr l_scan
+93	.230f	29 04		and #$04	        and #$04
+94	.2311	f0 04		beq $2317	        beq +
+95	.2313	a9 08		lda #$08	        lda #JOY_RIGHT
+96	.2315	04 0e		tsb $0e		        tsb tmp0
+97	.2317	a9 7f		lda #$7f	+       lda #%01111111                  ; column 7: SPACE (bit4), RUN/STOP (bit7)
+98	.2319	20 60 23	jsr $2360	        jsr l_scan
+99	.231c	85 0f		sta $0f		        sta tmp1
+100	.231e	29 10		and #$10	        and #$10
+101	.2320	f0 04		beq $2326	        beq +
+102	.2322	a9 10		lda #$10	        lda #JOY_FIRE
+103	.2324	04 0e		tsb $0e		        tsb tmp0
+104	.2326	a5 0f		lda $0f		+       lda tmp1
+105	.2328	29 80		and #$80	        and #$80
+106	.232a	f0 05		beq $2331	        beq +
+107	.232c	a9 02		lda #$02	        lda #KEY_STOP
+108	.232e	0c 71 23	tsb $2371	        tsb key_extra
+109	.2331	a9 ff		lda #$ff	+       lda #$ff
+110	.2333	8d 00 dc	sta $dc00	        sta CIA1_PRA
+111	.2336	a5 0e		lda $0e		        lda tmp0
+112	.2338	0d 74 23	ora $2374	        ora dbg_joy
+113	.233b	8d 70 23	sta $2370	        sta joy_keys
+114	.233e	0d 6e 23	ora $236e	        ora joy_port1
+115	.2341	0d 6f 23	ora $236f	        ora joy_port2
+116	.2344	85 1d		sta $1d		        sta joy
+117	.2346	a5 1e		lda $1e		        lda joy_prev
+118	.2348	49 ff		eor #$ff	        eor #$ff
+119	.234a	25 1d		and $1d		        and joy
+120	.234c	85 1f		sta $1f		        sta joy_new
+121	.234e	ad 71 23	lda $2371	        lda key_extra
+122	.2351	2d 73 23	and $2373	        and key_prev_inv
+123	.2354	8d 72 23	sta $2372	        sta key_new
+124	.2357	ad 71 23	lda $2371	        lda key_extra
+125	.235a	49 ff		eor #$ff	        eor #$ff
+126	.235c	8d 73 23	sta $2373	        sta key_prev_inv
+127	.235f	60		rts		        rts
+130	.2360					l_scan:
+131	.2360	8d 00 dc	sta $dc00	        sta CIA1_PRA
+132	.2363	a2 08		ldx #$08	        ldx #8
+133	.2365	ca		dex		-       dex                             ; let the matrix settle at 40 MHz
+134	.2366	d0 fd		bne $2365	        bne -
+135	.2368	ad 01 dc	lda $dc01	        lda CIA1_PRB
+136	.236b	49 ff		eor #$ff	        eor #$ff
+137	.236d	60		rts		        rts
+139	>236e	00				joy_port1:      .byte 0
+140	>236f	00				joy_port2:      .byte 0
+141	>2370	00				joy_keys:       .byte 0
+142	>2371	00				key_extra:      .byte 0
+143	>2372	00				key_new:        .byte 0
+144	>2373	ff				key_prev_inv:   .byte $ff
+145	>2374	00				dbg_joy:        .byte 0                 ; injected by the test harness
+
+:1	;******  Return to file: src\main.asm
+
+
+;******  End of listing

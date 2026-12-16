@@ -54,6 +54,8 @@ Note: this is a 45GS02 target. `STZ` stores the Z register, not zero; use `LDA #
 `docs/MEGA65_NOTES.md` for MEGA65 programming notes, and `.claude/CLAUDE.md` for the short
 list of gotchas.
 
-`tools/` holds only the scripts the build needs. `private/` is gitignored. It holds local notes,
-the library examples, test and development tools, temporary data and the MEGA65 book, so none of
-them are published.
+`tools/` holds only the scripts the build needs. `private/` holds local notes, the library
+examples, test and development tools, temporary data and the MEGA65 book. A project made from
+this template keeps it out of git: copy `project.gitignore` over `.gitignore` (and delete
+`project.gitignore`) before the project's first commit. The template repo itself tracks
+everything.

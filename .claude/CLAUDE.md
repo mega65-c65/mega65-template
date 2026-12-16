@@ -16,6 +16,10 @@ here:
 If `private/` is missing (a fresh clone), carry on without it. Put anything personal or
 machine-specific in `private/`, not in checked-in files.
 
+**Starting a project from the template:** the template repo's own `.gitignore` ignores nothing.
+Copy `project.gitignore` over `.gitignore` and delete `project.gitignore` before the project's
+first commit, so `private/`, `target/` and generated files stay out of the project's git.
+
 **Where scripts and data go:**
 - `tools/`: only the Python scripts the build needs to make the app or game, for example
   `pack.py` and an asset build script that `build.bat` runs.

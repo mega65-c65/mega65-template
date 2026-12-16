@@ -1,0 +1,228 @@
+;=======================================================================================
+; guidemo.asm - lib/gui (src/lib/gui/README.md): a window on the 640x200 screen with a
+; label, a text box, a button, a text view and a list. Type a name and press Hello (or
+; RETURN): the text view greets you. A list row clicked says which. The close box closes
+; the window and opens it again.
+;
+; To build it, copy it over src/main.asm and run build.bat (keep the original first).
+;=======================================================================================
+        .cpu "45gs02"
+
+        .include "platform.asm"
+        .include "lib/zp.asm"
+        .virtual LIB_ZP_END             ; (src/zp.asm's job in a project: lib/fcm640's own)
+f640_ptr:       .dword ?
+f640_pal_r:     .word ?
+f640_pal_g:     .word ?
+f640_pal_b:     .word ?
+zp_end:
+        .endv
+
+F640_BUF0       = $20000                ; the framebuffer: the ROM area (rom_unprotect)
+F640_BUF1       = $40000
+MOUSE_MAX_X     = 639
+GUI_SHAPES_OUT  = 1                     ; the pointer's sprites just after entry (below)
+
+DW              = 1                     ; the window
+G_NAME          = 2                     ; its gadgets
+G_HELLO         = 3
+G_VIEW          = 4
+G_LIST          = 5
+G_STATUS        = 6
+
+        * = $2001                       ; BASIC stub: BANK 0 : SYS 8210
+        .word (+), 2026
+        .byte $fe, $02, $30
+        .byte ':'
+        .byte $9e
+        .text "8210"
+        .byte 0
++       .word 0
+
+        * = $2012
+entry:
+        jmp boot
+        .include "lib/gui/shapes.asm"   ; (64-byte aligned: here their padding never moves)
+boot:
+        cld
+        #TAKEOVER
+        jsr dma_init
+        jsr irq_install
+        jsr rom_unprotect               ; (the framebuffer is in the ROM area)
+        lda #GC_BLACK
+        sta f640_fill
+        lda #0
+        jsr f640_clear
+        jsr f640_init
+        cli
+        jsr gui_init                    ; (after f640_init)
+        jsr open_demo
+        jsr gui_redraw
+
+main_loop:
+        jsr wait_frame
+        jsr gui_update                  ; carry set: an event in ge_*
+        bcc main_loop
+        jsr on_event
+        bra main_loop
+
+;---------------------------------------------------------------------------------------
+open_demo:
+        #GUI_WIN DW, 60, 30, 520, 156, GWF_CLOSE | GWF_MOVABLE, s_title
+        #GUI_GAD DW, 1, GK_LABEL, 8, 5, 96, 12, 0, 0, s_name
+        #GUI_GAD DW, G_NAME, GK_TEXT, 104, 4, 200, 12, 0, 20, 0
+        #GUI_GAD DW, G_HELLO, GK_BUTTON, 316, 2, 80, 16, GGF_DEFAULT, 0, s_hello
+        #GUI_GAD DW, G_VIEW, GK_VIEW, 8, 24, 300, 96, 0, 0, 0
+        #GUI_GAD DW, G_LIST, GK_LIST, 316, 24, 188, 96, 0, 0, 0
+        #GUI_GAD DW, G_STATUS, GK_LABEL, 8, 124, 496, 10, 0, 0, s_hint
+        ldx #0                          ; the text view's first lines: the text marks
+_line:  lda l_lines_lo,x
+        sta txt_ptr
+        lda l_lines_hi,x
+        sta txt_ptr+1
+        phx
+        lda #DW
+        ldx #G_VIEW
+        jsr gui_view_append
+        plx
+        inx
+        cpx #L_NLINES
+        bne _line
+        ldx #0                          ; the list's rows
+_row:   stx gp_x
+        lda #0
+        sta gp_x+1
+        lda l_rows_lo,x
+        sta txt_ptr
+        lda l_rows_hi,x
+        sta txt_ptr+1
+        lda #DW
+        sta gp_win
+        lda #G_LIST
+        sta gp_gid
+        phx
+        jsr gui_list_row
+        plx
+        inx
+        cpx #L_NROWS
+        bne _row
+        lda #DW
+        sta gp_win
+        lda #G_LIST
+        sta gp_gid
+        lda #L_NROWS
+        sta gp_w
+        lda #0
+        sta gp_w+1
+        jsr gui_list_total
+        lda #DW
+        jsr gui_win_show
+        lda #DW
+        ldx #G_NAME
+        jmp gui_focus
+
+;---------------------------------------------------------------------------------------
+on_event:
+        lda ge_type
+        cmp #GE_CLOSE
+        bne _click
+        lda #DW                         ; closed: open it again, fresh
+        jsr gui_win_close
+        jmp open_demo
+_click: cmp #GE_CLICK
+        bne _select
+        lda ge_gid
+        cmp #G_HELLO
+        bne _out
+        lda #DW                         ; "Hello, NAME!" into the text view
+        ldx #G_NAME
+        jsr gui_get_text
+        sta ptr1
+        stx ptr1+1
+        ldx #0
+-       lda s_hello_to,x                ; "Hello, "
+        beq +
+        sta l_buf,x
+        inx
+        bra -
++       ldy #0
+-       lda (ptr1),y
+        beq +
+        sta l_buf,x
+        inx
+        iny
+        cpy #20
+        bne -
++       lda #'!'
+        sta l_buf,x
+        lda #0
+        sta l_buf+1,x
+        lda #<l_buf
+        sta txt_ptr
+        lda #>l_buf
+        sta txt_ptr+1
+        lda #DW
+        ldx #G_VIEW
+        jmp gui_view_append
+_select:
+        cmp #GE_SELECT
+        bne _out
+        lda ge_gid
+        cmp #G_LIST
+        bne _out
+        lda ge_val                      ; "You picked row N" in the status line
+        and #$0f
+        ora #'0'
+        sta s_picked_n
+        lda #DW
+        sta gp_win
+        lda #G_STATUS
+        sta gp_gid
+        lda #<s_picked
+        sta gp_text
+        lda #>s_picked
+        sta gp_text+1
+        jmp gui_set_text
+_out:   rts
+
+s_title:        .null "lib/gui demo"
+s_name:         .null "Your name:"
+s_hello:        .null "Hello"
+s_hint:         .null "Type a name, then Hello. Click a fruit. Drag the title."
+s_hello_to:     .null "Hello, "
+s_picked:       .text "You picked row "
+s_picked_n:     .null "0"
+; the text view: plain, a link (3 ... 4), bold (5 ... 6), a button (7 ... 8), status dots (1, 2)
+l_line0:        .null "Text views wrap long lines at their width, like this one does."
+l_line1:        .null "A ", 3, "link", 4, " is blue, ", 5, "bold", 6, " is thicker,"
+l_line2:        .null "a ", 7, "[ button ]", 8, " is white on blue, and dots: ", 1, " ", 2
+l_lines_lo:     .byte <l_line0, <l_line1, <l_line2
+l_lines_hi:     .byte >l_line0, >l_line1, >l_line2
+L_NLINES        = 3
+l_row0:         .null "Apples"
+l_row1:         .null "Bananas"
+l_row2:         .null "Cherries"
+l_row3:         .null "Dates"
+l_rows_lo:      .byte <l_row0, <l_row1, <l_row2, <l_row3
+l_rows_hi:      .byte >l_row0, >l_row1, >l_row2, >l_row3
+L_NROWS         = 4
+
+        .include "lib/system.asm"
+        .include "lib/dma.asm"
+        .include "lib/fcm640.asm"
+        .include "lib/draw640.asm"
+        .include "lib/font8.asm"
+        .include "lib/keyboard.asm"
+        .include "lib/mouse.asm"
+        .include "lib/hwsprite.asm"
+        .include "lib/gui/gui.asm"
+        .include "lib/gui/grid.asm"
+
+        .section bss
+l_buf:          .fill 32
+        .send
+
+        ; the modules' buffers (lib/gui's text, menus, titles): in the program file, zero-filled
+        .dsection bss
+
+        .cerror * > $cfff, "program overflows into I/O space at $D000"
