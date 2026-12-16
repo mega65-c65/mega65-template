@@ -1,11 +1,36 @@
 # lib/gui: Windows 95-style GUI for the MEGA65
 
-`gui.asm` is a self-contained windowing toolkit for the 640x200, 256-colour Full Colour screen. It has
-overlapping windows with title bars, close boxes, dragging and a front-to-back order, plus buttons,
+`gui.asm` is a self-contained windowing toolkit for lib/fcm640's 640-wide screens: 640x200 or
+640x400, in 256 colours or 16 (see "Screens" below). It has overlapping windows with title bars, close boxes, dragging and a front-to-back order, plus buttons,
 labels, text boxes, password boxes, list boxes and text views, keyboard focus, and a two-sprite
 mouse pointer. It was written for MegaNet (a graphical BBS client), but nothing in it depends
 on MegaNet: the template (`src/lib/gui/`) has the same files, and
-`private/examples/guidemo.asm` there is a small program using it. Keep both copies the same.
+`private/examples/guidemo.asm` there is a small program using it.
+
+**The template's copy is ahead of MegaNet's.** For 640x400, y coordinates and heights became
+words (`gp_y`, `gp_h`, `gt_y`, `ev_y`; the `gw_*` / `gg_*` tables have high-byte tables `gw_yh`,
+`gw_hh`, `gg_yh`, `gg_hh`), test events are 5 bytes, and the GUI draws pixels only through
+draw640 (`d6_bits`, `d6_copy`). MegaNet's copy needs these changes before the two are the same
+again.
+
+## Screens
+
+The GUI follows lib/fcm640's settings, defined before the includes:
+
+| `F640_ROWS` | `F640_NCM` | Screen | Framebuffer (default) | KERNAL after? |
+|---|---|---|---|---|
+| 25 | 0 | 640x200, 256 colours | 128,000 bytes, `$40000` (guidemo: `$20000`) | yes at `$40000` |
+| 50 | 0 | 640x400, 256 colours | 256,000 bytes from `$20000` (`rom_unprotect`) | no |
+| 25 | 1 | 640x200, 16 colours | 64,000 bytes, `$40000` | yes |
+| 50 | 1 | 640x400, 16 colours | 128,000 bytes, `$40000` | yes |
+
+At 640x400 define `MOUSE_MAX_Y = 399` too. Everything keeps its size in pixels, so windows have
+twice the room; toasts, the broadcast row and minimized windows go to the bottom of the taller
+screen (`GUI_H` = 200 or 400). The pointer and drag sprites look the same size (sprite rows are
+2 lines under V400; `hws_place` halves y). In 16 colours the GUI's palette entries 0-15 are the
+whole palette (bank `F640_NCM_BANK`): icons and grid pictures should use colours 0-15 as well
+(each pixel's low nibble is drawn). `guidemo` builds all four (`-D GD_ROWS=50`, `-D GD_NCM=1`);
+at 640x400 it opens a second window below line 256 with a Toast button.
 
 ## Needs
 
@@ -193,7 +218,7 @@ left corner).
   once at its new place, kept on the screen and below the menu bar. The pointer uses sprites
   `GUI_PTR_SPR` and `+1` (0-1), so a program has sprites 6 and 7 free.
 - **Desktop:** `gui_desk_hook` = a routine that draws the backdrop, or 0 for a plain `GUI_DESK` fill.
-- **No flicker:** with `GUI_BACK` set to a 128,000-byte, bank-aligned buffer (attic is fine),
+- **No flicker:** with `GUI_BACK` set to an `F640_SIZE`-byte, bank-aligned buffer (attic is fine),
   `gui_redraw` draws the whole screen there, waits for the frame, then copies it to the
   screen. Drawing goes through draw640's `d6_bk` / `d6_hi` (`d6_target`), so a desktop hook
   must draw with draw640 or address the framebuffer through them. Small changes still draw
@@ -206,8 +231,9 @@ left corner).
   the cursor (a space typed there just starts the new line; a word as long as the line is
   cut). Typing into the middle of a full line puts the key on a new line below.
 - **Tests:**
-  - Mouse events: write `type, x lo, x hi, y` quads to `gui_dbg_ev` and the count to `gui_dbg_evn`
-    (`EV_DOWN` = 2, `EV_UP` = 3).
+  - Mouse events: write `type, x lo, x hi, y lo, y hi` (5 bytes each) to `gui_dbg_ev` and the
+    count to `gui_dbg_evn` (`EV_DOWN` = 2, `EV_UP` = 3, `EV_MOVE` = 4). To send more, set
+    `gui_dbg_evn` and `gui_dbg_evp` to 0 first, then the events, then the count.
   - Keys: write them to `keyboard.asm`'s `dbg_keys` / `dbg_klen`. Set `dbg_klen` to 0 before
     rewriting `dbg_keys` and `dbg_kpos`, or the old keys play again.
 
@@ -221,7 +247,7 @@ The shapes and colours follow Windows 95:
 - an etched look for disabled buttons.
 
 The 640x200 pixel is twice as tall as it is wide, so a one-pixel horizontal line is as thick as a
-two-pixel vertical one. The pointer is a black outline sprite over a white fill sprite.
+two-pixel vertical one (kept at 640x400, where the GUI looks the same, finer). The pointer is a black outline sprite over a white fill sprite.
 
 ## Right-click menus
 

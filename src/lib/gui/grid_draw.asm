@@ -94,6 +94,8 @@ l_grd_draw:
         sta l_gr_ts+1
         lda gr_y0
         sta l_gr_cy
+        lda gr_y0+1
+        sta l_gr_cy+1
         lda #0
         sta l_gr_r
         sta l_gr_n
@@ -133,9 +135,10 @@ _cell:  ldx l_gr_g
         clc
         lda l_gr_cy
         adc l_gr_th
-        bcs _done                       ; (off the bottom)
         sta l_gr_cy
-        inc l_gr_r
+        bcc +
+        inc l_gr_cy+1
++       inc l_gr_r
         lda l_gr_r
         cmp l_gr_rows
         bne _row
@@ -189,47 +192,24 @@ l_gr_tile:
         sta ptr0+3
         lda #0
         sta l_gr_y
-_ln:    clc                             ; this row's y on screen
+_ln:    clc                             ; this row's y on screen (off the bottom: done)
         lda l_gr_cy
         adc l_gr_y
-        bcs _none
-        cmp #200
-        bcs _none
         sta d6_y
-        lda #0
+        lda l_gr_cy+1
+        adc #0
         sta d6_y+1
+        lda d6_y
+        cmp #<F640_H
+        lda d6_y+1
+        sbc #>F640_H
+        bcs _none
         lda l_gr_cx
         sta d6_x
-        and #7
-        sta l_gr_b                      ; x & 7: where in the cell's 8 pixels
         lda l_gr_cx+1
         sta d6_x+1
-        jsr d6_addr
-        ldy #0
-_px:    tya
-        taz
-        lda [ptr0],z
-        ldz #0
-        sta [d6_p],z
-        inc l_gr_b
-        lda l_gr_b
-        cmp #8
-        beq _next
-        inw d6_p                        ; the next pixel in the cell
-        bne _nx
-        inc d6_p+2
-        bra _nx
-_next:  lda #0                          ; the next cell: 64 on, back 7
-        sta l_gr_b
-        clc
-        lda d6_p
-        adc #57
-        sta d6_p
-        bcc _nx
-        inw d6_p+1
-_nx:    iny
-        cpy l_gr_w
-        bne _px
+        lda l_gr_w
+        jsr d6_copy                     ; (d6_transp is 0: every pixel)
         clc                             ; the tile's next row
         lda ptr0
         adc l_gr_tw
@@ -258,9 +238,8 @@ _fr:    clc
         sta d6_x+1
         lda l_gr_cy
         sta d6_y
-        lda #0
+        lda l_gr_cy+1
         sta d6_y+1
-        sta d6_y1+1
         clc                             ; x1 = x + tw - 1 - k
         lda l_gr_cx
         adc l_gr_tw
@@ -279,12 +258,17 @@ _fr:    clc
         lda d6_x1+1
         sbc #0
         sta d6_x1+1
-        clc
+        clc                             ; y1 = y + th - 1
         lda l_gr_cy
         adc l_gr_th
-        sec
-        sbc #1
         sta d6_y1
+        lda l_gr_cy+1
+        adc #0
+        sta d6_y1+1
+        lda d6_y1
+        bne +
+        dec d6_y1+1
++       dec d6_y1
         jsr d6_frame
         inc l_gr_k
         lda l_gr_k
@@ -328,10 +312,23 @@ l_grd_click:
         sec                             ; row = (y - y0) / th
         lda ev_y
         sbc gr_y0
+        sta l_gr_t
+        lda ev_y+1
+        sbc gr_y0+1
+        sta l_gr_t+1
         ldx #0
--       cmp l_gr_th
-        bcc +
+-       lda l_gr_t+1
+        bne +
+        lda l_gr_t
+        cmp l_gr_th
+        bcc ++
++       sec
+        lda l_gr_t
         sbc l_gr_th
+        sta l_gr_t
+        lda l_gr_t+1
+        sbc #0
+        sta l_gr_t+1
         inx
         bra -
 +       cpx l_gr_rows
@@ -371,7 +368,7 @@ _no:    ldx l_gr_g
 l_gr_g:         .byte 0
 l_gr_ts:        .word 0                 ; a tile's bytes
 l_gr_cx:        .word 0                 ; the cell being drawn
-l_gr_cy:        .byte 0
+l_gr_cy:        .word 0
 l_gr_r:         .byte 0
 l_gr_c:         .byte 0
 l_gr_n:         .byte 0                 ; its number

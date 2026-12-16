@@ -1,6 +1,6 @@
 ;=======================================================================================
-; lib/gui/gui.asm - a Windows 95-style windowing toolkit for the 640x200, 256-colour
-; Full Colour screen (lib/fcm640.asm + lib/draw640.asm). Windows with title bars, close
+; lib/gui/gui.asm - a Windows 95-style windowing toolkit for lib/fcm640.asm's screens
+; (640x200 or 640x400, 256 or 16 colours) drawn with lib/draw640.asm. Windows with title bars, close
 ; boxes, dragging and z-order; buttons, labels, text boxes, password boxes; a mouse
 ; pointer on two hardware sprites; keyboard focus and editing. See lib/gui/README.md.
 ;
@@ -61,7 +61,7 @@
 ;   gui_list_row    gp_win, gp_gid, gp_x = row, txt_ptr = its text (63 characters kept)
 ;   gui_view_append A = window, X = gadget, txt_ptr = a line: word-wrapped onto the text
 ;                   view (its last 64 lines kept) and redrawn
-;   gui_text        txt_ptr = string, gt_x (word) / gt_y, gt_fg, gt_bg ($ff = none),
+;   gui_text        txt_ptr = string, gt_x / gt_y (words), gt_fg, gt_bg ($ff = none),
 ;                   gt_n (most characters, $ff = all), gt_pw (1 = show '*'): 8x8 text at
 ;                   any pixel, inside the draw640 clip rectangle (whole characters only)
 ;   gui_swap        A = 0-255 -> nibble-swapped, for $D100/$D200/$D300
@@ -72,12 +72,16 @@
 ; focused gadget or 0). Window ids and gadget ids are the program's (any byte).
 ;
 ; Needs fcm640, draw640 (+ font8), dma, mouse, hwsprite, keyboard, and from lib/zp.asm
-; txt_ptr, tmp6, ptr1 (d6_p). Define MOUSE_MAX_X = 639 before including lib/mouse.asm.
-; Tests inject mouse events through gui_dbg_ev / gui_dbg_evn (type, x lo, x hi, y) and
-; keys through keyboard.asm's dbg_keys.
+; txt_ptr, tmp6, ptr1 (d6_p). Define MOUSE_MAX_X = 639 before including lib/mouse.asm
+; (and MOUSE_MAX_Y = 399 at 640x400).
+; Tests inject mouse events through gui_dbg_ev / gui_dbg_evn (type, x lo, x hi, y lo, y hi)
+; and keys through keyboard.asm's dbg_keys.
 ;
-; The 640x200 pixel is twice as tall as wide, so horizontal lines are one pixel and
-; vertical edges two where Windows 95 uses two of each.
+; Screens (lib/fcm640's settings): 640x200 or 640x400 (F640_ROWS = 50), 256 colours or 16
+; (F640_NCM = 1: the GUI's colours are entries 0-15 anyway; icons and grid pictures should
+; then use 0-15 too). Y coordinates and heights are words. The 640x200 pixel is twice as
+; tall as wide, so horizontal lines are one pixel and vertical edges two where Windows 95
+; uses two of each (at 640x400 too: the GUI looks the same, with twice the room).
 ;=======================================================================================
 
         .weak
@@ -113,7 +117,7 @@ GUI_CLIP        = 0                     ; the clipboard (text boxes' Cut / Copy 
                                         ; or 0: in the program
 GUI_SKIN_FAR    = 0                     ; 1: the skins' tables (lib/gui/skins.asm) are at
 GUI_SKIN_ATTIC  = 0                     ; attic address GUI_SKIN_ATTIC; 0: here
-GUI_BACK        = 0                 ; a 128,000-byte off-screen buffer (bank aligned,
+GUI_BACK        = 0                     ; an F640_SIZE-byte off-screen buffer (bank aligned,
                                         ; attic is fine): gui_redraw draws there, then copies
                                         ; it to the screen in one go (no flicker). 0: none
 GUI_VIEW_CLICK  = 0                     ; 1: a click on a line of a text view with a link
@@ -271,7 +275,8 @@ GUI_CLIENT_X    = 4                     ; client area from the window's top left
 GUI_CLIENT_Y    = 3 + GUI_TITLE_H + 1
 GUI_MIN_W       = 156                   ; a minimized window: just its title bar, in a row
 GUI_MIN_H       = 3 + GUI_TITLE_H + 3   ; along the bottom, one row above the toast
-GUI_MIN_Y       = 186 - GUI_MIN_H - 1
+GUI_H           = F640_H                ; the screen's height: 200 or 400
+GUI_MIN_Y       = GUI_H - 14 - GUI_MIN_H - 1
 GUI_MIN_STEP    = 158                   ; 4 places across, then the row above
         .weak
 GUI_MIN_COLS    = 4                     ; (a test build can make the rows shorter)
@@ -286,14 +291,18 @@ GUI_WIN .macro id, x, y, w, h, flags, title
         sta gp_x
         lda #>(\x)
         sta gp_x+1
-        lda #\y
+        lda #<(\y)
         sta gp_y
+        lda #>(\y)
+        sta gp_y+1
         lda #<(\w)
         sta gp_w
         lda #>(\w)
         sta gp_w+1
-        lda #\h
+        lda #<(\h)
         sta gp_h
+        lda #>(\h)
+        sta gp_h+1
         lda #\flags
         sta gp_flags
         lda #<\title
@@ -314,14 +323,18 @@ GUI_GAD .macro win, gid, kind, x, y, w, h, flags, max, text
         sta gp_x
         lda #>(\x)
         sta gp_x+1
-        lda #\y
+        lda #<(\y)
         sta gp_y
+        lda #>(\y)
+        sta gp_y+1
         lda #<(\w)
         sta gp_w
         lda #>(\w)
         sta gp_w+1
-        lda #\h
+        lda #<(\h)
         sta gp_h
+        lda #>(\h)
+        sta gp_h+1
         lda #\flags
         sta gp_flags
         lda #\max
@@ -333,14 +346,25 @@ GUI_GAD .macro win, gid, kind, x, y, w, h, flags, max, text
         jsr gui_gad_add
 .endmacro
 
+; \dst (word) = \src (word) + \n (A changed)
+L_YADD .macro dst, src, n
+        clc
+        lda \src
+        adc #<(\n)
+        sta \dst
+        lda \src+1
+        adc #>(\n)
+        sta \dst+1
+.endmacro
+
 ; ---- arguments and results ----
 gp_win:         .byte 0
 gp_gid:         .byte 0
 gp_kind:        .byte 0
 gp_x:           .word 0
-gp_y:           .byte 0
+gp_y:           .word 0
 gp_w:           .word 0
-gp_h:           .byte 0
+gp_h:           .word 0
 gp_flags:       .byte 0
 gp_max:         .byte 0
 gp_text:        .word 0
@@ -351,7 +375,7 @@ ge_key:         .byte 0
 ge_val:         .word 0
 gui_desk_hook:  .word 0                 ; draws the desktop (0: plain GUI_DESK)
 gt_x:           .word 0
-gt_y:           .byte 0
+gt_y:           .word 0
 gt_fg:          .byte 0
 gt_bg:          .byte $ff
 gt_n:           .byte $ff
@@ -362,10 +386,12 @@ gw_used:        .fill GUI_MAXWIN
 gw_id:          .fill GUI_MAXWIN
 gw_xl:          .fill GUI_MAXWIN
 gw_xh:          .fill GUI_MAXWIN
-gw_y:           .fill GUI_MAXWIN
+gw_y:           .fill GUI_MAXWIN        ; (y and h: low bytes here, high bytes in *h)
+gw_yh:          .fill GUI_MAXWIN
 gw_wl:          .fill GUI_MAXWIN
 gw_wh:          .fill GUI_MAXWIN
 gw_h:           .fill GUI_MAXWIN
+gw_hh:          .fill GUI_MAXWIN
 gw_flags:       .fill GUI_MAXWIN
 gw_focus:       .fill GUI_MAXWIN        ; gadget slot with the keyboard, $ff none
 gw_z:           .fill GUI_MAXWIN
@@ -379,9 +405,11 @@ l_dk_held:      .byte 0                 ; a press on it is held
 gw_sxl:         .fill GUI_MAXWIN
 gw_sxh:         .fill GUI_MAXWIN
 gw_sy:          .fill GUI_MAXWIN
+gw_syh:         .fill GUI_MAXWIN
 gw_swl:         .fill GUI_MAXWIN
 gw_swh:         .fill GUI_MAXWIN
 gw_sh:          .fill GUI_MAXWIN
+gw_shh:         .fill GUI_MAXWIN
 gw_n:           .byte 0
 
 ; ---- lists and text views keep their rows in bank 1: one 8 KB block each ----
@@ -408,10 +436,12 @@ gg_id:          .fill GUI_MAXGAD
 gg_kind:        .fill GUI_MAXGAD
 gg_xl:          .fill GUI_MAXGAD
 gg_xh:          .fill GUI_MAXGAD
-gg_y:           .fill GUI_MAXGAD
+gg_y:           .fill GUI_MAXGAD        ; (y and h: low bytes here, high bytes in *h)
+gg_yh:          .fill GUI_MAXGAD
 gg_wl:          .fill GUI_MAXGAD
 gg_wh:          .fill GUI_MAXGAD
 gg_h:           .fill GUI_MAXGAD
+gg_hh:          .fill GUI_MAXGAD
 gg_flags:       .fill GUI_MAXGAD
 gg_max:         .fill GUI_MAXGAD
 gg_len:         .fill GUI_MAXGAD
@@ -453,7 +483,7 @@ md_item:        .fill GUI_MAXDROP       ; entry, or $80 + window slot
 md_w:           .byte 0
 md_x0:          .word 0
 md_x1:          .word 0
-md_y1:          .byte 0
+md_y1:          .word 0
 
         .weak
 GUI_TBUF        = 0                     ; nonzero: the gadget texts live there instead
@@ -479,7 +509,7 @@ l_gd_gs:        .byte 0                 ; gadget slot being drawn
 l_gd_tl:        .byte 0
 l_gd_br:        .byte 0
 l_go_x:         .word 0                 ; client-area origin of l_gd_ws
-l_go_y:         .byte 0
+l_go_y:         .word 0
 l_gc_split:     .byte 0
 l_gc_row:       .byte 0
 l_gc_bits:      .byte 0
@@ -487,17 +517,17 @@ l_gu_ws:        .byte 0
 l_gu_press:     .byte $ff               ; button held down (gadget slot)
 l_gu_drag:      .byte $ff               ; window being dragged (slot)
 l_gu_offx:      .word 0
-l_gu_offy:      .byte 0
+l_gu_offy:      .word 0
 l_gu_t:         .word 0
 l_gu_t2:        .word 0
 ev_type:        .byte 0
 ev_x:           .word 0
-ev_y:           .byte 0
+ev_y:           .word 0
 ev_key:         .byte 0
 l_ev_held:      .byte 0
 l_ev_lx:        .word 0
-l_ev_ly:        .byte 0
-gui_dbg_ev:     .fill GUI_DBG_MAX * 4   ; injected events (tests): type, x lo, x hi, y
+l_ev_ly:        .word 0
+gui_dbg_ev:     .fill GUI_DBG_MAX * 5   ; injected events (tests): type, x lo, x hi, y lo, y hi
 gui_dbg_evn:    .byte 0
 gui_dbg_evp:    .byte 0
 
@@ -677,7 +707,7 @@ l_gui_pointer:
         sta hws_x
         lda mouse_y
         sta hws_y
-        lda #0
+        lda mouse_y+1
         sta hws_y+1
         ldx #GUI_PTR_SPR
         jsr hws_place
@@ -693,8 +723,10 @@ l_gui_poll:
         lda gui_dbg_evp                 ; an injected event?
         cmp gui_dbg_evn
         bcs _real
+        sta l_gu_t                      ; (5 bytes each)
         asl
         asl
+        adc l_gu_t
         tax
         inc gui_dbg_evp
         lda gui_dbg_ev,x
@@ -708,6 +740,9 @@ l_gui_poll:
         lda gui_dbg_ev+3,x
         sta ev_y
         sta mouse_y
+        lda gui_dbg_ev+4,x
+        sta ev_y+1
+        sta mouse_y+1
         lda ev_type
         cmp #EV_KEY
         bne +
@@ -723,6 +758,8 @@ _real:
         sta ev_x+1
         lda mouse_y
         sta ev_y
+        lda mouse_y+1
+        sta ev_y+1
         jsr key_get
         beq +
         sta ev_key
@@ -758,6 +795,9 @@ _real:
         bne +
         lda ev_y
         cmp l_ev_ly
+        bne +
+        lda ev_y+1
+        cmp l_ev_ly+1
         beq _moved
 +       lda #EV_MOVE
         sta ev_type
@@ -768,6 +808,8 @@ _moved:
         sta l_ev_lx+1
         lda ev_y
         sta l_ev_ly
+        lda ev_y+1
+        sta l_ev_ly+1
         rts
 
 ;=======================================================================================
@@ -1070,32 +1112,37 @@ _cell:  ; whole character inside the clip columns?
         lda d6_cx1+1
         sbc l_gu_t+1
         bcc _skip                       ; cx1 < x + 7
-        lda gt_x                        ; pixels before the next cell
-        and #7
-        sta l_gc_split
-        lda #8
-        sec
-        sbc l_gc_split
-        sta l_gc_split
+        lda d6_col                      ; (d6_bits draws in d6_col on d6_bg: theirs kept)
+        pha
+        lda d6_bg
+        pha
+        lda gt_fg
+        sta d6_col
+        lda gt_bg
+        sta d6_bg
         lda #0
         sta l_gc_row
-_r:     clc
+_r:     clc                             ; this row inside the clip rows?
         lda gt_y
         adc l_gc_row
         sta d6_y
-        lda #0
+        lda gt_y+1
+        adc #0
         sta d6_y+1
         lda d6_y
         cmp d6_cy0
+        lda d6_y+1
+        sbc d6_cy0+1
         bcc _next
         lda d6_cy1
         cmp d6_y
+        lda d6_cy1+1
+        sbc d6_y+1
         bcc _next
         lda gt_x
         sta d6_x
         lda gt_x+1
         sta d6_x+1
-        jsr d6_addr
         ldy l_gc_row
         lda (tmp6),y
         ldx l_gt_bold                   ; bold: each pixel doubled to its right (the
@@ -1103,30 +1150,15 @@ _r:     clc
         sta l_gc_bits
         lsr
         ora l_gc_bits
-+       sta l_gc_bits
-        ldz #0
-        ldx #8
-_px:    asl l_gc_bits
-        bcc _bg
-        lda gt_fg
-        bra _st
-_bg:    lda gt_bg
-        cmp #$ff
-        beq _sk
-_st:    sta [d6_p],z
-_sk:    inz
-        cpz l_gc_split
-        bne +
-        tza
-        clc
-        adc #56                         ; on into the next cell
-        taz
-+       dex
-        bne _px
++       jsr d6_bits
 _next:  inc l_gc_row
         lda l_gc_row
         cmp #8
         bne _r
+        pla
+        sta d6_bg
+        pla
+        sta d6_col
 _skip:  clc
         lda gt_x
         adc #8
@@ -1150,9 +1182,8 @@ l_gw_rect:
         sta gr_x0+1
         lda gw_y,x
         sta gr_y0
-        lda #0
+        lda gw_yh,x
         sta gr_y0+1
-        sta gr_y1+1
         clc
         lda gr_x0
         adc gw_wl,x
@@ -1168,9 +1199,10 @@ l_gw_rect:
         lda gr_y0
         adc gw_h,x
         sta gr_y1
-        bcc +
-        inc gr_y1+1
-+       lda gr_y1
+        lda gr_y0+1
+        adc gw_hh,x
+        sta gr_y1+1
+        lda gr_y1
         bne +
         dec gr_y1+1
 +       dec gr_y1
@@ -1189,6 +1221,9 @@ l_gw_origin:
         lda gw_y,x
         adc #GUI_CLIENT_Y
         sta l_go_y
+        lda gw_yh,x
+        adc #0
+        sta l_go_y+1
         rts
 
 ; gr = gadget X's rectangle (on screen); l_gd_ws = its window. X kept
@@ -1210,8 +1245,8 @@ l_gg_rect:
         lda l_go_y
         adc gg_y,x
         sta gr_y0
-        lda #0
-        adc #0
+        lda l_go_y+1
+        adc gg_yh,x
         sta gr_y0+1
         clc
         lda gr_x0
@@ -1229,7 +1264,7 @@ l_gg_rect:
         adc gg_h,x
         sta gr_y1
         lda gr_y0+1
-        adc #0
+        adc gg_hh,x
         sta gr_y1+1
         lda gr_y1
         bne +
@@ -1251,13 +1286,13 @@ l_pt_in:
         bcc _no
         lda ev_y
         cmp gr_y0
-        lda #0
+        lda ev_y+1
         sbc gr_y0+1
         bcc _no
         lda gr_y1
         cmp ev_y
         lda gr_y1+1
-        sbc #0
+        sbc ev_y+1
         bcc _no
         sec
         rts
@@ -1345,7 +1380,7 @@ _put:   ldy gw_n
 ; windows
 ;=======================================================================================
 gui_win_open:
-        ; keep it on the screen: at most 640 x 200, moved up / left if it runs off
+        ; keep it on the screen: at most 640 x GUI_H, moved up / left if it runs off
         lda gp_w+1
         cmp #>640
         bcc +
@@ -1376,35 +1411,58 @@ _wbig:  lda #<640
         lda #>640
         sbc gp_w+1
         sta gp_x+1
-+       lda gp_h
-        cmp #201
-        bcc +
-        lda #200
++       lda #<GUI_H                     ; h > GUI_H: h = GUI_H
+        cmp gp_h
+        lda #>GUI_H
+        sbc gp_h+1
+        bcs +
+        lda #<GUI_H
         sta gp_h
-+       clc                             ; y + h > 200: y = 200 - h
+        lda #>GUI_H
+        sta gp_h+1
++       clc                             ; y + h > GUI_H: y = GUI_H - h
         lda gp_y
         adc gp_h
-        bcs _ymove
-        cmp #201
-        bcc +
-_ymove: lda #200
+        sta l_gu_t
+        lda gp_y+1
+        adc gp_h+1
+        sta l_gu_t+1
+        lda #<GUI_H
+        cmp l_gu_t
+        lda #>GUI_H
+        sbc l_gu_t+1
+        bcs +
         sec
+        lda #<GUI_H
         sbc gp_h
         sta gp_y
+        lda #>GUI_H
+        sbc gp_h+1
+        sta gp_y+1
 +       lda gui_menubar                 ; and below the menu bar
         beq +
+        lda gp_y+1
+        bne +
         lda gp_y
         cmp #GUI_MENU_H
         bcs +
         lda #GUI_MENU_H
         sta gp_y
-        clc
+        clc                             ; (then y + h > GUI_H: h = GUI_H - the bar)
         adc gp_h
-        bcs _hcut
-        cmp #201
-        bcc +
-_hcut:  lda #200 - GUI_MENU_H
+        sta l_gu_t
+        lda gp_h+1
+        adc #0
+        sta l_gu_t+1
+        lda #<GUI_H
+        cmp l_gu_t
+        lda #>GUI_H
+        sbc l_gu_t+1
+        bcs +
+        lda #<(GUI_H - GUI_MENU_H)
         sta gp_h
+        lda #>(GUI_H - GUI_MENU_H)
+        sta gp_h+1
 +       lda gp_win
         jsr l_gw_find
         bcs _new
@@ -1448,12 +1506,16 @@ _set:   lda gp_win
         sta gw_sxh,x
         lda gp_y
         sta gw_sy,x
+        lda gp_y+1
+        sta gw_syh,x
         lda gp_w
         sta gw_swl,x
         lda gp_w+1
         sta gw_swh,x
         lda gp_h
         sta gw_sh,x
+        lda gp_h+1
+        sta gw_shh,x
         jsr l_gw_lower                  ; (back behind the others)
         ldx l_mm_ws
         bra _flags
@@ -1465,12 +1527,16 @@ _geo:   lda #0
         sta gw_xh,x
         lda gp_y
         sta gw_y,x
+        lda gp_y+1
+        sta gw_yh,x
         lda gp_w
         sta gw_wl,x
         lda gp_w+1
         sta gw_wh,x
         lda gp_h
         sta gw_h,x
+        lda gp_h+1
+        sta gw_hh,x
 _flags: lda gp_flags
         sta gw_flags,x
         lda #$ff
@@ -1694,8 +1760,12 @@ gui_win_rects:
         sta l_wr_x1h,x
         lda gr_y0
         sta l_wr_y0,x
+        lda gr_y0+1
+        sta l_wr_y0h,x
         lda gr_y1
         sta l_wr_y1,x
+        lda gr_y1+1
+        sta l_wr_y1h,x
         inc gui_wr_n
 _nx:    ply
         iny
@@ -1705,6 +1775,8 @@ _out:   rts
 gui_covered:
         lda gui_menubar
         beq +
+        lda d6_y+1
+        bne +
         lda d6_y
         cmp #GUI_MENU_H
         bcc _yes
@@ -1713,9 +1785,13 @@ gui_covered:
         bmi _no
         lda d6_y
         cmp l_wr_y0,x
+        lda d6_y+1
+        sbc l_wr_y0h,x
         bcc -
         lda l_wr_y1,x
         cmp d6_y
+        lda l_wr_y1h,x
+        sbc d6_y+1
         bcc -
         lda d6_x
         cmp l_wr_x0l,x
@@ -1738,6 +1814,8 @@ l_wr_x1l:       .fill GUI_MAXWIN
 l_wr_x1h:       .fill GUI_MAXWIN
 l_wr_y0:        .fill GUI_MAXWIN
 l_wr_y1:        .fill GUI_MAXWIN
+l_wr_y0h:       .fill GUI_MAXWIN
+l_wr_y1h:       .fill GUI_MAXWIN
 
 ; the whole screen again, at the start of the next gui_update: many changes in one frame
 ; (a window, its rows, an alert... arriving together) cost one redraw, with no flicker
@@ -1772,12 +1850,12 @@ gui_redraw:
         lda gui_back_on
         beq _done
         jsr wait_frame                  ; (just below the picture: the copy runs from the top
-        .for l_h = 0, l_h < 2, l_h += 1 ; with the beam, ahead of it on chip RAM)
+        .for l_h = 0, l_h < F640_CHUNKS, l_h += 1       ; with the beam, ahead of it)
         lda #<(GUI_BACK + l_h * 64000)
         sta ptr1
         lda #>(GUI_BACK + l_h * 64000)
         sta ptr1+1
-        lda #`(GUI_BACK + l_h * 64000)
+        lda #((GUI_BACK + l_h * 64000) >> 16) & $ff
         sta ptr1+2
         lda #(GUI_BACK + l_h * 64000) >> 24
         sta ptr1+3
@@ -1785,7 +1863,7 @@ gui_redraw:
         sta ptr2
         lda #>(F640_BUF0 + l_h * 64000)
         sta ptr2+1
-        lda #`(F640_BUF0 + l_h * 64000)
+        lda #((F640_BUF0 + l_h * 64000) >> 16) & $ff
         sta ptr2+2
         lda #(F640_BUF0 + l_h * 64000) >> 24
         sta ptr2+3
@@ -1810,13 +1888,14 @@ _plain: lda #0
         sta gr_x0+1
         sta gr_y0
         sta gr_y0+1
-        sta gr_y1+1
         lda #<639
         sta gr_x1
         lda #>639
         sta gr_x1+1
-        lda #199
+        lda #<(GUI_H - 1)
         sta gr_y1
+        lda #>(GUI_H - 1)
+        sta gr_y1+1
         lda #GUI_DESK
         jsr l_gd_fill
 _wins:  lda gui_desk_input+1             ; the desktop icons (unless the program has the
@@ -1864,14 +1943,8 @@ l_gui_draw_win:
         sta gr_x1
         bcs +
         dec gr_x1+1
-+       clc
-        lda gr_y0
-        adc #3
-        sta gr_y0
-        adc #GUI_TITLE_H - 1
-        sta gr_y1
-        lda #0
-        sta gr_y1+1
++       #L_YADD gr_y1, gr_y0, 3 + GUI_TITLE_H - 1
+        #L_YADD gr_y0, gr_y0, 3
         bit gs+GS_STYLE                 ; pinstripes: the skin's own bar, title, close box
         bpl +
         jsr l_tb_pin
@@ -1920,10 +1993,7 @@ l_gui_draw_win:
         lda #0
         sta gt_pw
         ldx l_gd_ws
-        clc
-        lda gr_y0
-        adc #(GUI_TITLE_H - 8) / 2
-        sta gt_y
+        #L_YADD gt_y, gr_y0, (GUI_TITLE_H - 8) / 2
         ldy #0
 -       phy
         clc
@@ -1964,12 +2034,8 @@ l_gui_draw_win:
         lda gr_x1+1
         sbc #0
         sta gr_x0+1
-        clc
-        lda gr_y0
-        adc #4
-        sta gr_y0
-        adc #GUI_TITLE_H - 3
-        sta gr_y1
+        #L_YADD gr_y1, gr_y0, 4 + GUI_TITLE_H - 3
+        #L_YADD gr_y0, gr_y0, 4
         jsr l_gd_raised
         lda gs+GS_BFACE
         jsr l_gd_fill
@@ -2018,6 +2084,8 @@ l_tb_pin:
         bne _gaps
         lda #1                          ; rows 1, 3, .. 9, x0 + 1 .. x1 - 1
         sta l_tb_by
+        lda #0
+        sta l_tb_by+1
 _st:    jsr l_gd_cp
         inc d6_x
         bne +
@@ -2031,6 +2099,10 @@ _st:    jsr l_gd_cp
         adc l_tb_by
         sta d6_y
         sta d6_y1
+        lda gr_y0+1
+        adc #0
+        sta d6_y+1
+        sta d6_y1+1
         lda #GC_SHADOW
         sta d6_col
         jsr d6_fill
@@ -2127,8 +2199,9 @@ _nomin: jsr _bar                        ; the title: centred in left + 24 .. rig
         sta d6_y
         lda gr_y1
         sta d6_y1
-        lda #0
+        lda gr_y0+1
         sta d6_y+1
+        lda gr_y1+1
         sta d6_y1+1
         lda #GC_FACE
         sta d6_col
@@ -2144,10 +2217,7 @@ _nomin: jsr _bar                        ; the title: centred in left + 24 .. rig
         sta gt_n
         lda #0
         sta gt_pw
-        clc
-        lda gr_y0
-        adc #(GUI_TITLE_H - 8) / 2
-        sta gt_y
+        #L_YADD gt_y, gr_y0, (GUI_TITLE_H - 8) / 2
         lda gt_x                        ; bold: twice, one pixel apart
         sta l_gd_bx
         lda gt_x+1
@@ -2165,15 +2235,8 @@ _nomin: jsr _bar                        ; the title: centred in left + 24 .. rig
 ; gr = window l_gd_ws, its title bar's rows (top + 3 .. + 13)
 _bar:   ldx l_gd_ws
         jsr l_gw_rect
-        clc
-        lda gr_y0
-        adc #3
-        sta gr_y0
-        adc #GUI_TITLE_H - 1
-        sta gr_y1
-        lda #0
-        sta gr_y0+1
-        sta gr_y1+1
+        #L_YADD gr_y1, gr_y0, 3 + GUI_TITLE_H - 1
+        #L_YADD gr_y0, gr_y0, 3
         rts
 
 ; gr from 19 pixels left of its right edge (a click on the right-hand title-bar box)
@@ -2205,12 +2268,8 @@ l_tb_rect:
         lda gr_x1+1
         sbc #0
         sta gr_x0+1
-        clc
-        lda gr_y0
-        adc #4
-        sta gr_y0
-        adc #GUI_TITLE_H - 3
-        sta gr_y1
+        #L_YADD gr_y1, gr_y0, 4 + GUI_TITLE_H - 3
+        #L_YADD gr_y0, gr_y0, 4
         rts
 
 ; Y = an icon's offset in l_tb_icons: its rectangles filled, relative to gr's top left
@@ -2221,6 +2280,8 @@ l_tb_icon:
         sta l_tb_bx+1
         lda gr_y0
         sta l_tb_by
+        lda gr_y0+1
+        sta l_tb_by+1
 _lp:    lda l_tb_icons,y
         cmp #$ff
         beq _end
@@ -2241,12 +2302,15 @@ _lp:    lda l_tb_icons,y
         lda l_tb_icons+1,y
         adc l_tb_by
         sta gr_y0
+        lda l_tb_by+1
+        adc #0
+        sta gr_y0+1
         clc
         lda l_tb_icons+3,y
         adc l_tb_by
         sta gr_y1
-        lda #0
-        sta gr_y0+1
+        lda l_tb_by+1
+        adc #0
         sta gr_y1+1
         lda l_tb_icons+4,y              ; (black: the skin's ink; face: its button face)
         bne +
@@ -2266,7 +2330,7 @@ _lp:    lda l_tb_icons,y
 _end:   rts
 l_tb_d:         .byte 0
 l_tb_bx:        .word 0
-l_tb_by:        .byte 0
+l_tb_by:        .word 0
 l_tb_icons:                             ; x0, y0, x1, y1, colour inside the box's bevel
 l_tb_minimize:                          ; _ : a bar along the bottom
         .byte 3, 3, 8, 3, GC_BLACK
@@ -2314,12 +2378,16 @@ l_gw_minmax:
         sta gw_xh,x
         lda gw_sy,x
         sta gw_y,x
+        lda gw_syh,x
+        sta gw_yh,x
         lda gw_swl,x
         sta gw_wl,x
         lda gw_swh,x
         sta gw_wh,x
         lda gw_sh,x
         sta gw_h,x
+        lda gw_shh,x
+        sta gw_hh,x
         lda #0
         sta gw_min,x
         jmp l_gw_raise
@@ -2329,12 +2397,16 @@ _min:   lda gw_xl,x
         sta gw_sxh,x
         lda gw_y,x
         sta gw_sy,x
+        lda gw_yh,x
+        sta gw_syh,x
         lda gw_wl,x
         sta gw_swl,x
         lda gw_wh,x
         sta gw_swh,x
         lda gw_h,x
         sta gw_sh,x
+        lda gw_hh,x
+        sta gw_shh,x
         stx l_mm_ws
         ldy #0                          ; the first place no other minimized window has:
 _k:     sty l_mm_k                      ; along the bottom row, then the rows above it
@@ -2353,6 +2425,9 @@ _w:     cpx l_mm_ws
         lda gw_y,x
         cmp l_mm_y,y
         bne _wn
+        lda gw_yh,x
+        cmp l_mm_yh,y
+        bne _wn
         lda gw_xh,x
         cmp l_mm_xh,y
         beq _used
@@ -2370,12 +2445,16 @@ _got:   ldx l_mm_ws
         sta gw_xh,x
         lda l_mm_y,y
         sta gw_y,x
+        lda l_mm_yh,y
+        sta gw_yh,x
         lda #<GUI_MIN_W
         sta gw_wl,x
         lda #>GUI_MIN_W
         sta gw_wh,x
         lda #GUI_MIN_H
         sta gw_h,x
+        lda #0
+        sta gw_hh,x
         lda #1
         sta gw_min,x
 ; X = window slot: to the back of gw_z (the window under it gets the front)
@@ -2410,7 +2489,11 @@ l_mm_xh:
 .endfor
 l_mm_y:
 .for k in range(GUI_MAXWIN)
-        .byte GUI_MIN_Y - (k / GUI_MIN_COLS) * GUI_MIN_H >= GUI_MENU_H ? GUI_MIN_Y - (k / GUI_MIN_COLS) * GUI_MIN_H : GUI_MENU_H
+        .byte <(GUI_MIN_Y - (k / GUI_MIN_COLS) * GUI_MIN_H >= GUI_MENU_H ? GUI_MIN_Y - (k / GUI_MIN_COLS) * GUI_MIN_H : GUI_MENU_H)
+.endfor
+l_mm_yh:
+.for k in range(GUI_MAXWIN)
+        .byte >(GUI_MIN_Y - (k / GUI_MIN_COLS) * GUI_MIN_H >= GUI_MENU_H ? GUI_MIN_Y - (k / GUI_MIN_COLS) * GUI_MIN_H : GUI_MENU_H)
 .endfor
 
 ;=======================================================================================
@@ -2571,49 +2654,31 @@ _nx:    ldx l_dk_k
         ldz #0
         rts
 
-; icon l_dk_k: its picture, 8 pixels at a time (one cell row each), then its labels
+; icon l_dk_k: its picture, a row at a time ($ff pixels see-through), then its labels
 l_dk_one:
         lda #0
         sta l_dk_r
-_row:   lda #0
-        sta l_dk_c
-_chk:   ldx l_dk_k
-        lda l_dk_c                      ; x = centre - 16 + c * 8 (a multiple of 8)
-        asl
-        asl
-        asl
-        clc
-        adc l_dk_mx,x
-        sta d6_x
-        lda l_dk_mxh,x
-        adc #0
-        sta d6_x+1
-        sec
-        lda d6_x
+_row:   ldx l_dk_k
+        sec                             ; x = centre - 16
+        lda l_dk_mx,x
         sbc #GUI_ICON_W / 2
         sta d6_x
-        lda d6_x+1
+        lda l_dk_mxh,x
         sbc #0
         sta d6_x+1
-        lda #0
-        sta d6_y+1
-        clc
+        clc                             ; (the icons' rows are all above line 256)
         lda l_dk_y,x
         adc l_dk_r
         sta d6_y
-        jsr d6_addr                     ; d6_p: the screen
-        lda l_dk_r                      ; ptr0: the picture, + r * 32 + c * 8
+        lda #0
+        sta d6_y+1
+        lda l_dk_r                      ; ptr0: the picture, + r * 32
         and #7
-        lsr
-        ror
-        ror
-        ror
-        sta l_dk_t
-        lda l_dk_c
         asl
         asl
         asl
-        ora l_dk_t
+        asl
+        asl
         sta ptr0
         lda l_dk_r
         lsr
@@ -2630,17 +2695,12 @@ _chk:   ldx l_dk_k
         sta ptr0+2
         lda #GUI_DESK_MEM >> 24
         sta ptr0+3
-        ldz #7
--       lda [ptr0],z
-        cmp #$ff
-        beq +
-        sta [d6_p],z
-+       dez
-        bpl -
-        inc l_dk_c
-        lda l_dk_c
-        cmp #GUI_ICON_W / 8
-        bne _chk
+        lda #$80
+        sta d6_transp
+        lda #GUI_ICON_W
+        jsr d6_copy
+        lda #0
+        sta d6_transp
         inc l_dk_r
         lda l_dk_r
         cmp #GUI_ICON_H
@@ -2672,6 +2732,8 @@ l_dk_label:
         clc
         adc l_dk_y,x
         sta gt_y
+        lda #0
+        sta gt_y+1
         ldy #0
 -       lda (txt_ptr),y
         beq +
@@ -2789,9 +2851,6 @@ _clk:   lda frame_count
 l_gd_cross:                             ; corner to corner of gr, two pixels thick
         lda gs+GS_INK
         sta d6_col
-        lda #0
-        sta d6_y+1
-        sta d6_y1+1
         ldy #0
 _l:     sty l_cx_i
         clc                             ; \ from (x0 + i, y0) to (x1 - 1 + i, y1)
@@ -2817,8 +2876,12 @@ _l:     sty l_cx_i
         sta d6_x1+1
         lda gr_y0
         sta d6_y
+        lda gr_y0+1
+        sta d6_y+1
         lda gr_y1
         sta d6_y1
+        lda gr_y1+1
+        sta d6_y1+1
         jsr d6_line
         sec                             ; / from (x1 - i, y0) to (x0 + 1 - i, y1)
         lda gr_x1
@@ -2843,8 +2906,12 @@ _l:     sty l_cx_i
         sta d6_x1+1
         lda gr_y0
         sta d6_y
+        lda gr_y0+1
+        sta d6_y+1
         lda gr_y1
         sta d6_y1
+        lda gr_y1+1
+        sta d6_y1+1
         jsr d6_line
         ldy l_cx_i
         iny
@@ -2888,12 +2955,16 @@ _slot:  jsr l_gg_release                 ; (a replaced gadget's block goes back)
         sta gg_xh,x
         lda gp_y
         sta gg_y,x
+        lda gp_y+1
+        sta gg_yh,x
         lda gp_w
         sta gg_wl,x
         lda gp_w+1
         sta gg_wh,x
         lda gp_h
         sta gg_h,x
+        lda gp_h+1
+        sta gg_hh,x
         lda gp_flags
         sta gg_flags,x
         lda gp_max
@@ -3394,14 +3465,29 @@ l_gd_vmid:
         sec
         lda gr_y1
         sbc gr_y0
+        sta gt_y
+        lda gr_y1+1
+        sbc gr_y0+1
+        sta gt_y+1
         sec
+        lda gt_y
         sbc #7                          ; height - 8 (height = y1 - y0 + 1)
+        sta gt_y
+        lda gt_y+1
+        sbc #0
         bcs +
         lda #0
+        sta gt_y
 +       lsr
+        ror gt_y
+        sta gt_y+1
         clc
+        lda gt_y
         adc gr_y0
         sta gt_y
+        lda gt_y+1
+        adc gr_y0+1
+        sta gt_y+1
         rts
 
 ; gt_x = text (txt_ptr) centred in gr's width
@@ -3477,7 +3563,7 @@ _face:  jsr l_gd_fill
         lda l_gu_press
         cmp l_gd_gs
         bne +
-        inc gt_y                        ; pressed: the text moves down and right
+        #L_YADD gt_y, gt_y, 1           ; pressed: the text moves down and right
         inc gt_x
         bne +
         inc gt_x+1
@@ -3492,9 +3578,9 @@ _face:  jsr l_gd_fill
         lda gt_x+1
         pha
         inc gt_x
-        inc gt_y
+        #L_YADD gt_y, gt_y, 1
         jsr gui_text
-        dec gt_y
+        #L_YADD gt_y, gt_y, $ffff
         pla
         sta gt_x+1
         pla
@@ -3530,12 +3616,9 @@ l_gd_check:
         sta gr_x1+1
         lda gt_y
         sta gr_y0
-        clc
-        adc #8
-        sta gr_y1
-        lda #0
+        lda gt_y+1
         sta gr_y0+1
-        sta gr_y1+1
+        #L_YADD gr_y1, gt_y, 8
         jsr l_gd_sunken
         lda gs+GS_PAPER
         jsr l_gd_fill
@@ -3563,16 +3646,8 @@ _t:     phy
         lda d6_x+1
         adc #0
         sta d6_x1+1
-        lda gr_y0
-        inc a
-        inc a
-        sta d6_y
-        clc
-        adc #2
-        sta d6_y1
-        lda #0
-        sta d6_y+1
-        sta d6_y1+1
+        #L_YADD d6_y, gr_y0, 2
+        #L_YADD d6_y1, gr_y0, 4
         jsr d6_line
         clc                             ; / from the bottom of the \ up to the top right
         lda d6_x1
@@ -3581,8 +3656,12 @@ _t:     phy
         sta d6_x+1
         lda d6_y1
         sta d6_y
+        lda d6_y1+1
+        sta d6_y+1
         lda gr_y0
         sta d6_y1
+        lda gr_y0+1
+        sta d6_y1+1
         clc
         lda d6_x
         adc #3
@@ -3778,12 +3857,9 @@ l_gd_textbox:
         sta d6_x1+1
         lda gt_y
         sta d6_y
-        clc
-        adc #7
-        sta d6_y1
-        lda #0
+        lda gt_y+1
         sta d6_y+1
-        sta d6_y1+1
+        #L_YADD d6_y1, gt_y, 7
         lda gs+GS_INK
         sta d6_col
         jsr d6_fill
@@ -4004,7 +4080,14 @@ _front: ldx l_gu_ws
         clc                             ; in the title bar? (y < top + client offset)
         lda gw_y,x
         adc #GUI_CLIENT_Y - 1
+        sta l_gu_t
+        lda gw_yh,x
+        adc #0
+        sta l_gu_t+1
+        lda l_gu_t
         cmp ev_y
+        lda l_gu_t+1
+        sbc ev_y+1
         bcc _client
         ; the close box: x >= right - 19 (pinstripes: x <= left + 21)
         lda gw_flags,x
@@ -4080,6 +4163,9 @@ _move:  ldx l_gu_ws
         lda ev_y
         sbc gw_y,x
         sta l_gu_offy
+        lda ev_y+1
+        sbc gw_yh,x
+        sta l_gu_offy+1
         jsr l_drag_on                   ; the corner brackets, where it is now
         clc
         rts
@@ -4223,6 +4309,9 @@ _drag:  ldx l_gu_drag
         bne _mv
         lda l_gu_t2
         cmp gw_y,x
+        bne _mv
+        lda l_gu_t2+1
+        cmp gw_yh,x
         beq _none
 _mv:    lda l_gu_t
         sta gw_xl,x
@@ -4230,6 +4319,8 @@ _mv:    lda l_gu_t
         sta gw_xh,x
         lda l_gu_t2
         sta gw_y,x
+        lda l_gu_t2+1
+        sta gw_yh,x
         jsr gui_redraw
         clc
         rts
@@ -4238,7 +4329,7 @@ _mv:    lda l_gu_t
 ; dragging a window: four yellow corner brackets (hardware sprites GUI_FRAME_SPR .. +3)
 ; show where it will land; the window itself is drawn once, when it's dropped
 ;---------------------------------------------------------------------------------------
-; window X dragged to the pointer: l_gu_t (word) / l_gu_t2 = its new x / y, kept on the
+; window X dragged to the pointer: l_gu_t / l_gu_t2 (words) = its new x / y, kept on the
 ; screen and below the menu bar. X kept
 l_drag_pos:
         sec                             ; x = pointer - offset, kept on the screen
@@ -4268,20 +4359,37 @@ l_drag_pos:
         sta l_gu_t
         lda l_gu_t2+1
         sta l_gu_t+1
-+       sec                             ; y = pointer - offset, 0 .. 200 - height
++       sec                             ; y = pointer - offset, 0 .. GUI_H - height
         lda ev_y
         sbc l_gu_offy
-        bcs +
-        lda #0
-+       sta l_gu_t2
-        lda #200
-        sec
-        sbc gw_h,x
-        cmp l_gu_t2
-        bcs +
         sta l_gu_t2
+        lda ev_y+1
+        sbc l_gu_offy+1
+        sta l_gu_t2+1
+        bpl +
+        lda #0
+        sta l_gu_t2
+        sta l_gu_t2+1
++       sec
+        lda #<GUI_H
+        sbc gw_h,x
+        sta l_dg_b
+        lda #>GUI_H
+        sbc gw_hh,x
+        sta l_dg_b+1
+        lda l_dg_b
+        cmp l_gu_t2
+        lda l_dg_b+1
+        sbc l_gu_t2+1
+        bcs +
+        lda l_dg_b
+        sta l_gu_t2
+        lda l_dg_b+1
+        sta l_gu_t2+1
 +       lda gui_menubar                 ; not over the menu bar
         beq +
+        lda l_gu_t2+1
+        bne +
         lda l_gu_t2
         cmp #GUI_MENU_H
         bcs +
@@ -4318,12 +4426,20 @@ l_drag_show:
         lda l_dg_r+1
         sbc #0
         sta l_dg_r+1
-        lda l_gu_t2                     ; bottom = y + h - 12
-        clc
+        clc                             ; bottom = y + h - 12 (sprite rows are 2 lines at
+        lda l_gu_t2                     ; 640x400: 24)
         adc gw_h,x
-        sec
-        sbc #12
         sta l_dg_b
+        lda l_gu_t2+1
+        adc gw_hh,x
+        sta l_dg_b+1
+        sec
+        lda l_dg_b
+        sbc #12 * GUI_H / 200
+        sta l_dg_b
+        lda l_dg_b+1
+        sbc #0
+        sta l_dg_b+1
         ldx #0                          ; place the four
 _s:     stx l_dg_i
         lda l_dg_xs,x                   ; left or right
@@ -4338,11 +4454,12 @@ _s:     stx l_dg_i
         lda l_dg_ys,x                   ; top or bottom
         beq +
         lda l_dg_b
+        ldy l_dg_b+1
         bra ++
 +       lda l_gu_t2
+        ldy l_gu_t2+1
 +       sta hws_y
-        lda #0
-        sta hws_y+1
+        sty hws_y+1
         txa
         clc
         adc #GUI_FRAME_SPR
@@ -4377,7 +4494,7 @@ l_drag_hide:
         rts
 l_dg_l:         .word 0
 l_dg_r:         .word 0
-l_dg_b:         .byte 0
+l_dg_b:         .word 0
 l_dg_i:         .byte 0
 
 l_gu_key:
@@ -4804,6 +4921,8 @@ l_cm_try:
         sta l_cm_px+1
         lda ev_y
         sta l_cm_py
+        lda ev_y+1
+        sta l_cm_py+1
         jsr l_cm_place
         jsr l_cm_open
 _no:    clc
@@ -4818,6 +4937,8 @@ l_cx_list:
         sta l_cx_px+1
         lda ev_y
         sta l_cx_py
+        lda ev_y+1
+        sta l_cx_py+1
         jsr l_gg_rect
         jsr l_gu_list
         bcc _no
@@ -4877,6 +4998,8 @@ gui_context_menu:
         sta l_cm_px+1
         lda l_cx_py
         sta l_cm_py
+        lda l_cx_py+1
+        sta l_cm_py+1
         jsr l_cm_place
         jmp l_cm_open
 _no:    rts
@@ -4911,14 +5034,23 @@ _px:    lda l_cm_px
         sta l_cm_x
         lda l_cm_px+1
         sta l_cm_x+1
-_y:     sec                             ; y = min(py, 200 - h)
-        lda #200
+_y:     sec                             ; y = min(py, GUI_H - h)
+        lda #<GUI_H
         sbc l_cm_h
-        cmp l_cm_py
-        bcc +
+        sta l_cm_y
+        lda #>GUI_H
+        sbc #0
+        sta l_cm_y+1
         lda l_cm_py
-+       sta l_cm_y
-        rts
+        cmp l_cm_y
+        lda l_cm_py+1
+        sbc l_cm_y+1
+        bcs +
+        lda l_cm_py
+        sta l_cm_y
+        lda l_cm_py+1
+        sta l_cm_y+1
++       rts
 
 ; draw the menu (l_cm_n rows) at l_cm_x / l_cm_y, nothing lit
 l_cm_open:
@@ -4956,13 +5088,19 @@ l_cm_rect:
 +       dec gr_x1
         lda l_cm_y
         sta gr_y0
-        clc
+        lda l_cm_y+1
+        sta gr_y0+1
+        clc                             ; y1 = y + h - 1
+        lda l_cm_y
         adc l_cm_h
         sta gr_y1
-        dec gr_y1
-        lda #0
-        sta gr_y0+1
+        lda l_cm_y+1
+        adc #0
         sta gr_y1+1
+        lda gr_y1
+        bne +
+        dec gr_y1+1
++       dec gr_y1
         rts
 
 ; row A of the menu (Cut, Copy, Paste): lit if under the pointer, grey if it can't be used
@@ -4989,11 +5127,13 @@ l_cm_row:
         clc
         adc gr_y0
         adc #2
+        clc
         adc l_cm_y
         sta gr_y0
-        clc
-        adc #9
-        sta gr_y1
+        lda l_cm_y+1
+        adc #0
+        sta gr_y0+1
+        #L_YADD gr_y1, gr_y0, 9
         ldx gs+GS_INK
         lda gs+GS_DROP
         ldy l_cm_r
@@ -5012,10 +5152,16 @@ l_cm_row:
         beq _noln
         lda gr_y1
         pha
+        lda gr_y1+1
+        pha
         lda gr_y0
         sta gr_y1
+        lda gr_y0+1
+        sta gr_y1+1
         lda #GC_SHADOW
         jsr l_gd_fill
+        pla
+        sta gr_y1+1
         pla
         sta gr_y1
 _noln:  lda l_cm_r
@@ -5054,9 +5200,7 @@ _text:  lda #$ff
         lda gr_x0+1
         adc #0
         sta gt_x+1
-        lda gr_y0
-        inc a
-        sta gt_y
+        #L_YADD gt_y, gr_y0, 1
         jmp gui_text
 
 ; can row A be used? carry set: Cut and Copy need a selection (not in a password box), Paste
@@ -5091,10 +5235,11 @@ l_cm_at:
         jsr l_cm_rect
         jsr l_pt_in
         bcc _no
-        sec
+        sec                             ; (inside the menu: ev_y - y < 256)
         lda ev_y
         sbc l_cm_y
-        sbc #2 - 1                      ; (the carry was clear: - 2)
+        sec
+        sbc #2
         bcc _no
         ldx #0
 -       cmp #10
@@ -5632,7 +5777,7 @@ l_sd_d:         .byte 0
 l_cm_gs:        .byte $ff               ; Cut / Copy / Paste open for this box, $ff none
                                         ; (a program's menu open: 0, l_cm_mode 1)
 l_cm_x:         .word 0
-l_cm_y:         .byte 0
+l_cm_y:         .word 0
 l_cm_hov:       .byte $ff
 l_cm_r:         .byte 0
 l_cm_mode:      .byte 0                 ; 0 Cut / Copy / Paste, 1 gui_context_menu's rows
@@ -5641,9 +5786,9 @@ l_cm_w:         .byte L_CM_W            ; its width and height
 l_cm_h:         .byte L_CM_H
 l_cm_i:         .byte 0
 l_cm_px:        .word 0                 ; where it opens (l_cm_place)
-l_cm_py:        .byte 0
+l_cm_py:        .word 0
 l_cx_px:        .word 0                 ; the last right click on a list: where, and the list
-l_cx_py:        .byte 0
+l_cx_py:        .word 0
 l_cx_win:       .byte $ff
 l_cx_gid:       .byte 0
 gui_cx_n:       .byte 0                 ; gui_context_menu's rows (the program fills them)
@@ -5765,13 +5910,20 @@ l_gb_text:
         jmp gui_text
 ; gt_y = gr_y0 + 1 + l_gb_e * 8
 l_gb_rowy:
-        lda l_gb_e
+        lda #0
+        sta gt_y+1
+        lda l_gb_e                      ; (e * 8: up to 392)
         asl
         asl
+        rol gt_y+1
         asl
+        rol gt_y+1
         sec
         adc gr_y0
         sta gt_y
+        lda gt_y+1
+        adc gr_y0+1
+        sta gt_y+1
         rts
 
 ; draw a list or text view (gadget l_gd_gs, gr = its rectangle): a scroll bar on the
@@ -5892,12 +6044,9 @@ _caret: ldx l_gd_gs                     ; the cursor, if it has the keyboard
         sta d6_x1+1
         lda gt_y
         sta d6_y
-        clc
-        adc #7
-        sta d6_y1
-        lda #0
+        lda gt_y+1
         sta d6_y+1
-        sta d6_y1+1
+        #L_YADD d6_y1, gt_y, 7
         lda gs+GS_INK
         sta d6_col
         jsr d6_fill
@@ -5931,12 +6080,9 @@ _lr:    ldy l_gb_t
         sta d6_x1+1
         lda gt_y
         sta d6_y
-        clc
-        adc #7
-        sta d6_y1
-        lda #0
+        lda gt_y+1
         sta d6_y+1
-        sta d6_y1+1
+        #L_YADD d6_y1, gt_y, 7
         lda #GC_TITLE
         sta d6_col
         jsr d6_fill
@@ -5949,16 +6095,22 @@ _ln:    jsr l_gb_text
 
 ; l_gb_vl = rows that fit in gr (the inside of a list / view): (height - 2) / 8
 l_gb_vlcalc:
-        sec
+        clc                             ; (y1 - y0 - 1: the carry clear takes the 1)
         lda gr_y1
         sbc gr_y0
-        sec
-        sbc #1
+        sta l_gb_vl
+        lda gr_y1+1
+        sbc gr_y0+1
         bcs +
         lda #0
+        sta l_gb_vl
 +       lsr
+        ror l_gb_vl
         lsr
+        ror l_gb_vl
         lsr
+        ror l_gb_vl
+        lda l_gb_vl
         bne +
         lda #1
 +       sta l_gb_vl
@@ -5968,11 +6120,19 @@ l_gb_vlgad:
         lda gg_h,x
         sec
         sbc #6
+        sta l_gb_vl
+        lda gg_hh,x
+        sbc #0
         bcs +
         lda #0
+        sta l_gb_vl
 +       lsr
+        ror l_gb_vl
         lsr
+        ror l_gb_vl
         lsr
+        ror l_gb_vl
+        lda l_gb_vl
         bne +
         lda #1
 +       sta l_gb_vl
@@ -5986,26 +6146,39 @@ l_gb_maxtop:
         lda #0
 +       rts
 
-; A * X / Y (8 bits each, Y > 0) -> A, on the hardware multiplier and divider
+; A * X / Y (8 bits each, Y > 0) -> A, on the hardware multiplier and divider;
+; l_muldiv16: A/l_md_hi (16 bits) * X / Y -> A (low), DIVOUT+5 (high)
 l_muldiv:
         sta MULTINA
-        stx MULTINB
         lda #0
         sta MULTINA+1
+        bra +
+l_muldiv16:
+        sta MULTINA
+        lda l_md_hi
+        sta MULTINA+1
++       stx MULTINB
+        lda #0
         sta MULTINA+2
         sta MULTINA+3
         sta MULTINB+1
         sta MULTINB+2
         sta MULTINB+3
-        lda MULTOUT                     ; (the product, before the inputs change)
+        lda MULTOUT+2                   ; (the product, before the inputs change)
+        sta l_md_p
+        lda MULTOUT
         ldx MULTOUT+1
         sta MULTINA
         stx MULTINA+1
+        lda l_md_p
+        sta MULTINA+2
         sty MULTINB
 -       bit DIVBUSY
         bmi -
         lda DIVOUT+4
         rts
+l_md_hi:        .byte 0
+l_md_p:         .byte 0
 
 ; the scroll bar's geometry, for block Y in gr (the inside) with l_gb_vl rows:
 ; sb_x0, the track sb_ty0..sb_ty1, the thumb sb_t0..sb_t1 (sb_has = 0: everything fits).
@@ -6018,14 +6191,8 @@ l_sb_geom:
         lda gr_x1+1
         sbc #0
         sta sb_x0+1
-        clc
-        lda gr_y0
-        adc #9
-        sta sb_ty0
-        sec
-        lda gr_y1
-        sbc #9
-        sta sb_ty1
+        #L_YADD sb_ty0, gr_y0, 9
+        #L_YADD sb_ty1, gr_y1, $10000 - 9
         lda #0
         sta sb_has
         lda l_gb_vl
@@ -6034,44 +6201,87 @@ l_sb_geom:
         sec                             ; the track's height
         lda sb_ty1
         sbc sb_ty0
-        bcc _out
-        inc a
         sta sb_th
-        lda gb_n,y                      ; the thumb: th * vl / n, 6 .. th
+        lda sb_ty1+1
+        sbc sb_ty0+1
+        sta sb_th+1
+        bcc _out
+        inc sb_th
+        bne +
+        inc sb_th+1
++       lda gb_n,y                      ; the thumb: th * vl / n, 6 .. th
         sta l_sb_n
         tay
+        lda sb_th+1
+        sta l_md_hi
         lda sb_th
         ldx l_gb_vl
-        jsr l_muldiv
+        jsr l_muldiv16
+        sta sb_thh
+        lda DIVOUT+5
+        sta sb_thh+1
+        bne +
+        lda sb_thh
         cmp #6
         bcs +
         lda #6
-+       cmp sb_th
-        bcc +
+        sta sb_thh
++       lda sb_th                       ; (at most th)
+        cmp sb_thh
+        lda sb_th+1
+        sbc sb_thh+1
+        bcs +
         lda sb_th
-+       sta sb_thh
-        ldy l_gb_t                      ; where: (th - thh) * top / (n - vl)
+        sta sb_thh
+        lda sb_th+1
+        sta sb_thh+1
++       ldy l_gb_t                      ; where: (th - thh) * top / (n - vl)
         lda l_sb_n
         sec
         sbc l_gb_vl
         sta l_sb_rng
-        lda sb_th
         sec
+        lda sb_th
         sbc sb_thh
         sta l_sb_room
+        lda sb_th+1
+        sbc sb_thh+1
+        sta l_sb_room+1
+        sta l_md_hi
+        lda l_sb_room
         ldx gb_top,y
         ldy l_sb_rng
-        jsr l_muldiv
-        cmp l_sb_room
-        bcc +
+        jsr l_muldiv16
+        sta sb_t0
+        lda DIVOUT+5
+        sta sb_t0+1
+        lda l_sb_room                   ; (at most room)
+        cmp sb_t0
+        lda l_sb_room+1
+        sbc sb_t0+1
+        bcs +
         lda l_sb_room
-+       clc
+        sta sb_t0
+        lda l_sb_room+1
+        sta sb_t0+1
++       clc                             ; t0 = track top + that, t1 = t0 + thh - 1
+        lda sb_t0
         adc sb_ty0
         sta sb_t0
+        lda sb_t0+1
+        adc sb_ty0+1
+        sta sb_t0+1
         clc
+        lda sb_t0
         adc sb_thh
         sta sb_t1
-        dec sb_t1
+        lda sb_t0+1
+        adc sb_thh+1
+        sta sb_t1+1
+        lda sb_t1
+        bne +
+        dec sb_t1+1
++       dec sb_t1
         lda #1
         sta sb_has
 _out:   ldy l_gb_t
@@ -6094,30 +6304,35 @@ l_sb_draw:
         jsr l_gd_fill
         lda l_sb_save+2                 ; the up button: top 9 rows
         sta gr_y0
-        clc
-        adc #8
-        sta gr_y1
+        lda l_sb_save+3
+        sta gr_y0+1
+        #L_YADD gr_y1, gr_y0, 8
         jsr l_sb_button
         lda l_sb_save+2
+        ldy l_sb_save+3
         ldx #0
         jsr l_sb_arrow
         lda l_sb_save+6                 ; the down button: bottom 9 rows
         sta gr_y1
-        sec
-        sbc #8
-        sta gr_y0
+        lda l_sb_save+7
+        sta gr_y1+1
+        #L_YADD gr_y0, gr_y1, $10000 - 8
         jsr l_sb_button
-        lda l_sb_save+6
-        sec
-        sbc #8
+        #L_YADD l_sb_ay, l_sb_save+6, $10000 - 8
+        lda l_sb_ay
+        ldy l_sb_ay+1
         ldx #1
         jsr l_sb_arrow
         lda sb_has                      ; the thumb
         beq +
         lda sb_t0
         sta gr_y0
+        lda sb_t0+1
+        sta gr_y0+1
         lda sb_t1
         sta gr_y1
+        lda sb_t1+1
+        sta gr_y1+1
         jsr l_sb_button
 +       ldx #7
 -       lda l_sb_save,x
@@ -6135,18 +6350,18 @@ l_sb_button:
         sta gr_x1
         lda l_sb_save+5
         sta gr_x1+1
-        lda #0
-        sta gr_y0+1
-        sta gr_y1+1
         jsr l_gd_raised
         lda gs+GS_BFACE
         jmp l_gd_fill
-; a small triangle in the button whose top row is A: X = 0 up, 1 down (grey when there's
+; a small triangle in the button whose top row is A/Y: X = 0 up, 1 down (grey when there's
 ; nothing to scroll)
 l_sb_arrow:
         clc
         adc #3
         sta l_sb_ay
+        tya
+        adc #0
+        sta l_sb_ay+1
         stx l_sb_dir
         ldy gs+GS_INK
         lda sb_has
@@ -6188,7 +6403,8 @@ _y:     clc
         adc l_sb_ay
         sta d6_y
         sta d6_y1
-        lda #0
+        lda l_sb_ay+1
+        adc #0
         sta d6_y+1
         sta d6_y1+1
         jsr d6_fill
@@ -6223,24 +6439,29 @@ l_gu_rows:
         bcc _rows
         ldy l_gb_t
         jsr l_sb_geom
-        lda gr_y0                       ; the up button
-        clc
-        adc #8
+        #L_YADD l_gu_t, gr_y0, 8        ; the up button: y <= y0 + 8
+        lda l_gu_t
         cmp ev_y
+        lda l_gu_t+1
+        sbc ev_y+1
         bcs _up
-        lda gr_y1                       ; the down button
-        sec
-        sbc #8
-        cmp ev_y
-        bcc _down
-        beq _down
+        #L_YADD l_gu_t, gr_y1, $10000 - 8       ; the down button: y >= y1 - 8
+        lda ev_y
+        cmp l_gu_t
+        lda ev_y+1
+        sbc l_gu_t+1
+        bcs _down
         lda sb_has                      ; the track: a page at a time
         beq _none
         lda ev_y
         cmp sb_t0
+        lda ev_y+1
+        sbc sb_t0+1
         bcc _pgup
         lda sb_t1
         cmp ev_y
+        lda sb_t1+1
+        sbc ev_y+1
         bcc _pgdn
 _none:  clc                             ; (the thumb: dragging it isn't done yet)
         rts
@@ -6298,18 +6519,18 @@ _set:   ldy l_gb_t
         rts
 
 sb_x0:          .word 0
-sb_ty0:         .byte 0
-sb_ty1:         .byte 0
-sb_th:          .byte 0
-sb_thh:         .byte 0
-sb_t0:          .byte 0
-sb_t1:          .byte 0
+sb_ty0:         .word 0
+sb_ty1:         .word 0
+sb_th:          .word 0
+sb_thh:         .word 0
+sb_t0:          .word 0
+sb_t1:          .word 0
 sb_has:         .byte 0
 l_sb_n:         .byte 0
 l_sb_rng:       .byte 0
-l_sb_room:      .byte 0
+l_sb_room:      .word 0
 l_sb_save:      .fill 8
-l_sb_ay:        .byte 0
+l_sb_ay:        .word 0
 l_sb_dir:       .byte 0
 l_sb_i:         .byte 0
 l_sb_cx:        .word 0
@@ -6519,13 +6740,26 @@ l_gu_list:
         sec                             ; row = (y - y0 - 3) / 8 + top
         lda ev_y
         sbc gr_y0
+        sta l_gu_t
+        lda ev_y+1
+        sbc gr_y0+1
+        sta l_gu_t+1
         sec
+        lda l_gu_t
         sbc #3
+        sta l_gu_t
+        lda l_gu_t+1
+        sbc #0
         bcs +
         lda #0
+        sta l_gu_t
 +       lsr
+        ror l_gu_t
         lsr
+        ror l_gu_t
         lsr
+        ror l_gu_t
+        lda l_gu_t
         clc
         adc gb_top,y
         cmp gb_n,y
@@ -6763,6 +6997,7 @@ l_mn_title:
         sta gt_n
         lda #0
         sta gt_pw
+        sta gt_y+1
         lda #1
         sta gt_y
         clc
@@ -7008,9 +7243,7 @@ _text:  ldx gs+GS_INK
         lda gr_x0+1
         adc #0
         sta gt_x+1
-        lda gr_y0
-        inc a
-        sta gt_y
+        #L_YADD gt_y, gr_y0, 1
         jmp gui_text
 
 ; the drop-down row under the pointer -> A ($ff none)
@@ -7037,6 +7270,8 @@ _no:    lda #$ff
 
 ; the bar title under the pointer -> A ($ff none)
 l_mn_at:
+        lda ev_y+1
+        bne _no
         lda ev_y
         cmp #GUI_MENU_H
         bcs _no
@@ -7198,8 +7433,8 @@ s_gui_window:   .null "Window"
 ;               a click reports ($ff: none)
 ;---------------------------------------------------------------------------------------
 GUI_TOAST_MAX   = 72
-L_TS_Y0         = 186
-L_TS_Y1         = 199
+L_TS_Y0         = GUI_H - 14
+L_TS_Y1         = GUI_H - 1
 
 gui_toast:
         stx l_ts_slot
@@ -7258,14 +7493,16 @@ _text:  ldy #0                          ; the text, and its width: 8 a character
         jmp gui_redraw_later            ; (it removes the old one; the toast is drawn last)
 _out:   rts
 
-; A = the toast's top row: one row higher while a broadcast has the bottom one
+; A/X = the toast's top row: one row higher while a broadcast has the bottom one
 l_ts_top:
         lda l_bc_t
         ora l_bc_t+1
         beq +
-        lda #L_TS_Y0 - (L_TS_Y1 - L_TS_Y0 + 1)
+        lda #<(L_TS_Y0 - (L_TS_Y1 - L_TS_Y0 + 1))
+        ldx #>(L_TS_Y0 - (L_TS_Y1 - L_TS_Y0 + 1))
         rts
-+       lda #L_TS_Y0
++       lda #<L_TS_Y0
+        ldx #>L_TS_Y0
         rts
 
 ; gr = the toast's box
@@ -7280,12 +7517,8 @@ l_ts_rect:
         sta gr_x1+1
         jsr l_ts_top
         sta gr_y0
-        clc
-        adc #L_TS_Y1 - L_TS_Y0
-        sta gr_y1
-        lda #0
-        sta gr_y0+1
-        sta gr_y1+1
+        stx gr_y0+1
+        #L_YADD gr_y1, gr_y0, L_TS_Y1 - L_TS_Y0
         rts
 
 l_ts_draw:
@@ -7316,6 +7549,9 @@ l_ts_draw:
         clc
         adc #3
         sta gt_y
+        txa
+        adc #0
+        sta gt_y+1
         clc
         lda l_ts_x0
         adc #8
@@ -7422,16 +7658,18 @@ l_bc_rect:
         lda #0
         sta gr_x0
         sta gr_x0+1
-        sta gr_y0+1
-        sta gr_y1+1
         lda #<639
         sta gr_x1
         lda #>639
         sta gr_x1+1
-        lda #L_TS_Y0
+        lda #<L_TS_Y0
         sta gr_y0
-        lda #L_TS_Y1
+        lda #>L_TS_Y0
+        sta gr_y0+1
+        lda #<L_TS_Y1
         sta gr_y1
+        lda #>L_TS_Y1
+        sta gr_y1+1
         rts
 
 l_bc_draw:
@@ -7457,8 +7695,10 @@ l_bc_draw:
         sta gt_x+1
         lda #4
         sta gt_x
-        lda #L_TS_Y0 + 3
+        lda #<(L_TS_Y0 + 3)
         sta gt_y
+        lda #>(L_TS_Y0 + 3)
+        sta gt_y+1
         jmp gui_text
 
 l_bc_tick:
@@ -7626,6 +7866,7 @@ _alert: ldx gs+GS_INK                   ; 1: "!" - red on the flash, the bar bet
         sta gt_n
         lda #0
         sta gt_pw
+        sta gt_y+1
         lda #1
         sta gt_y
         clc
@@ -8065,9 +8306,9 @@ l_gd_spare:
         sta d6_x1+1
         lda gt_y
         sta d6_y
-        clc
-        adc #7
-        sta d6_y1
+        lda gt_y+1
+        sta d6_y+1
+        #L_YADD d6_y1, gt_y, 7
         jsr l_white
         lda gr_x0                       ; the margin column: x0, all rows
         sta d6_x
@@ -8077,8 +8318,12 @@ l_gd_spare:
         sta d6_x1+1
         lda gr_y0
         sta d6_y
+        lda gr_y0+1
+        sta d6_y+1
         lda gr_y1
         sta d6_y1
+        lda gr_y1+1
+        sta d6_y1+1
         jsr l_white
         lda gr_x0                       ; above the text: x0 .. x1, y0 .. gt_y - 1
         sta d6_x
@@ -8090,26 +8335,25 @@ l_gd_spare:
         sta d6_x1+1
         lda gr_y0
         sta d6_y
-        lda gt_y
-        beq +
-        dec a
-        sta d6_y1
+        lda gr_y0+1
+        sta d6_y+1
+        #L_YADD d6_y1, gt_y, $ffff
         jsr l_white
-+       lda gt_y                        ; below it: gt_y + 8 .. y1
-        clc
-        adc #8
-        sta d6_y
+        #L_YADD d6_y, gt_y, 8            ; below it: gt_y + 8 .. y1
         lda gr_y1
         sta d6_y1
-        ; (fall through)
-; fill d6_x .. d6_x1 (words), d6_y .. d6_y1 (bytes) white, if it isn't empty
-l_white:
-        lda #0
-        sta d6_y+1
+        lda gr_y1+1
         sta d6_y1+1
+        ; (fall through)
+; fill d6_x .. d6_x1, d6_y .. d6_y1 (words) white, if it isn't empty (y signed)
+l_white:
         lda d6_y1
         cmp d6_y
-        bcc _no
+        lda d6_y1+1
+        sbc d6_y+1
+        bvc +
+        eor #$80
++       bmi _no
         lda d6_x1
         cmp d6_x
         lda d6_x1+1
@@ -8170,9 +8414,9 @@ l_ed_drawrow:
         sta d6_x1+1
         lda gt_y
         sta d6_y
-        clc
-        adc #7
-        sta d6_y1
+        lda gt_y+1
+        sta d6_y+1
+        #L_YADD d6_y1, gt_y, 7
         jsr l_white
         lda l_ed_dr                     ; its selected part over it
         jsr l_es_show
@@ -8207,12 +8451,9 @@ l_ed_drawrow:
         sta d6_x1+1
         lda gt_y
         sta d6_y
-        clc
-        adc #7
-        sta d6_y1
-        lda #0
+        lda gt_y+1
         sta d6_y+1
-        sta d6_y1+1
+        #L_YADD d6_y1, gt_y, 7
         lda gs+GS_INK
         sta d6_col
         jsr d6_fill
@@ -8671,16 +8912,22 @@ _foc:   lda frame_count
 l_ed_pos:
         stx l_ed_gs
         jsr l_ed_width
-        sec                             ; row = (y - y0 - 1) / 8 + top
-        lda ev_y
+        clc                             ; row = (y - y0 - 1) / 8 + top (the carry clear
+        lda ev_y                        ; takes the 1)
         sbc gr_y0
-        sec
-        sbc #1
+        sta l_ed_r
+        lda ev_y+1
+        sbc gr_y0+1
         bcs +
         lda #0
+        sta l_ed_r
 +       lsr
+        ror l_ed_r
         lsr
+        ror l_ed_r
         lsr
+        ror l_ed_r
+        lda l_ed_r
         clc
         ldy l_gb_t
         adc gb_top,y
@@ -8810,8 +9057,9 @@ l_gd_drop:
         jsr l_sb_button
         lda #1
         sta sb_has
-        lda l_sb_save+2                 ; its arrow, one row higher than a scroll bar's
-        dec a
+        #L_YADD l_sb_ay, l_sb_save+2, $ffff     ; its arrow, one row higher than a scroll bar's
+        lda l_sb_ay
+        ldy l_sb_ay+1
         ldx #1
         jsr l_sb_arrow
         ldx #7
@@ -8842,14 +9090,14 @@ l_gd_drop:
         lda #0
         sta l_gb_e
         jsr l_gd_vmid
-        lda gt_y
-        dec a
-        sta l_dd_y                      ; (l_gb_text adds 1 + row * 8 to gr_y0)
-        lda gr_y0
+        lda gr_y0                       ; (l_gb_text adds 1 + row * 8 to gr_y0)
         pha
-        lda l_dd_y
-        sta gr_y0
+        lda gr_y0+1
+        pha
+        #L_YADD gr_y0, gt_y, $ffff
         jsr l_gb_text
+        pla
+        sta gr_y0+1
         pla
         sta gr_y0
 _out:   jmp d6_clip_all
@@ -8884,24 +9132,34 @@ l_dd_open:
         clc
         adc #3
         sta l_dd_h
-        lda gr_y1                       ; under it, or above it if it won't fit
-        clc
-        adc #1
-        sta dd_y0
-        clc
-        adc l_dd_h
-        bcs _above
-        cmp #200
-        bcc +
-_above: lda gr_y0
-        sec
-        sbc #1
-        sbc l_dd_h
-        sta dd_y0
-+       lda dd_y0
-        clc
+        #L_YADD dd_y0, gr_y1, 1         ; under it, or above it if it won't fit
+        clc                             ; (y0 + h >= GUI_H)
+        lda dd_y0
         adc l_dd_h
         sta dd_y1
+        lda dd_y0+1
+        adc #0
+        sta dd_y1+1
+        lda dd_y1
+        cmp #<GUI_H
+        lda dd_y1+1
+        sbc #>GUI_H
+        bcc +
+        clc                             ; above: y0 = gr_y0 - 1 - h (the carry clear takes
+        lda gr_y0                       ; the 1)
+        sbc l_dd_h
+        sta dd_y0
+        lda gr_y0+1
+        sbc #0
+        sta dd_y0+1
+        clc
+        lda dd_y0
+        adc l_dd_h
+        sta dd_y1
+        lda dd_y0+1
+        adc #0
+        sta dd_y1+1
++
         ldy l_gb_t                      ; the choice lit and in view
         lda gb_sel,y
         cmp gb_n,y
@@ -8942,10 +9200,11 @@ l_dd_inner:
         sta gr_x1+1
         lda dd_y0
         sta gr_y0
+        lda dd_y0+1
+        sta gr_y0+1
         lda dd_y1
         sta gr_y1
-        lda #0
-        sta gr_y0+1
+        lda dd_y1+1
         sta gr_y1+1
         rts
 
@@ -9020,12 +9279,9 @@ _r:     ldy l_gb_t
         sta d6_x1+1
         lda gt_y
         sta d6_y
-        clc
-        adc #7
-        sta d6_y1
-        lda #0
+        lda gt_y+1
         sta d6_y+1
-        sta d6_y1+1
+        #L_YADD d6_y1, gt_y, 7
         lda gs+GS_PAPER
         ldx l_gb_k
         cpx l_dd_hov
@@ -9119,11 +9375,19 @@ l_dd_update:
         beq _close                      ; outside: shut it (the click goes nowhere)
         bra _pick
 _bar:   ldy l_gb_t                      ; the scroll bar: top half up, bottom half down
-        lda dd_y0
         clc
+        lda dd_y0
         adc dd_y1
+        sta l_gu_t
+        lda dd_y0+1
+        adc dd_y1+1
         ror
+        ror l_gu_t
+        sta l_gu_t+1
+        lda l_gu_t
         cmp ev_y
+        lda l_gu_t+1
+        sbc ev_y+1
         bcc _dn
         lda gb_top,y
         sec
@@ -9226,8 +9490,8 @@ l_dd_b:         .byte 0
 l_dd_y:         .byte 0
 dd_x0:          .word 0
 dd_x1:          .word 0
-dd_y0:          .byte 0
-dd_y1:          .byte 0
+dd_y0:          .word 0
+dd_y1:          .word 0
 
 ;=======================================================================================
 ; data

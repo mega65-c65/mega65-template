@@ -57,8 +57,9 @@ first commit, so `private/`, `target/` and generated files stay out of the proje
   - 40/80-column text console (25 or 50 rows);
   - 640x400 screens (`v400`: 80x50 characters, a 256-colour framebuffer, 16-colour NCM;
     `private/examples/v400demo.asm`);
-  - a Windows 95-style GUI on the 640x200 screen (`lib/gui`: windows, menus, buttons, text
-    boxes and areas, lists, drop-downs, text views, skins, cut and paste; from MegaNet;
+  - a Windows 95-style GUI on the 640x200 or 640x400 screen, 256 or 16 colours (`lib/gui`
+    on `fcm640` + `draw640`: windows, menus, buttons, text boxes and areas, lists,
+    drop-downs, text views, skins, cut and paste; from MegaNet;
     `private/examples/guidemo.asm`);
   - audio DMA, streaming, SID effects (with priorities) and a small SID music sequencer;
   - real-time clock;

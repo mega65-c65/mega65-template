@@ -13,16 +13,22 @@
 
 l_vc_click:
         ldy l_gb_t
-        sec                             ; line = (y - y0 - 1) / 8 + top (as l_gb_rowy draws)
-        lda ev_y
+        clc                             ; line = (y - y0 - 1) / 8 + top (as l_gb_rowy draws;
+        lda ev_y                        ; the carry clear takes the 1)
         sbc gr_y0
-        sec
-        sbc #1
+        sta l_vc_row
+        lda ev_y+1
+        sbc gr_y0+1
         bcs +
         lda #0
+        sta l_vc_row
 +       lsr
+        ror l_vc_row
         lsr
+        ror l_vc_row
         lsr
+        ror l_vc_row
+        lda l_vc_row
         clc
         adc gb_top,y
         cmp gb_n,y

@@ -14,7 +14,7 @@
 ;   keyboard typed keys from the hardware queue
 ;   mouse    1351 mouse
 ;   video_fcm  Full Colour Mode double-buffered framebuffers, palette, pictures
-;   fcm640   640x200 Full Colour Mode, 256 colours, two framebuffers
+;   fcm640   640x200 or 640x400, 256 or 16 colours, two framebuffers
 ;   blit     DMA sprite blitter into the framebuffer
 ;   vblit    the same for sprites of any size
 ;   draw     lines, rectangles, circles into the framebuffer

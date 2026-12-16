@@ -1,9 +1,9 @@
 ;=======================================================================================
-; lib/draw640.asm - drawing into a lib/fcm640.asm framebuffer (640x200, 256 colours, cells
-; laid out row by row). Everything is clipped to the rectangle d6_cx0..d6_cx1 (words),
-; d6_cy0..d6_cy1.
+; lib/draw640.asm - drawing into a lib/fcm640.asm framebuffer (640x200 or 640x400, 256
+; colours or 16 (F640_NCM), cells laid out row by row). Everything is clipped to the
+; rectangle d6_cx0..d6_cx1, d6_cy0..d6_cy1 (words).
 ;
-;   d6_clip_all    clip to the whole screen
+;   d6_clip_all    clip to the whole screen (640 x F640_H)
 ;   d6_plot        (d6_x, d6_y) in d6_col
 ;   d6_hline       d6_x .. d6_x1 on row d6_y
 ;   d6_vline       d6_y .. d6_y1 in column d6_x
@@ -15,10 +15,17 @@
 ;   d6_text        A/X = zero-terminated ASCII at column d6_tc (0-79, 8-pixel cells), row
 ;                  d6_y (any pixel row), in d6_col on d6_bg ($ff = transparent)
 ;   d6_char        one character A there; d6_tc moves on
+;   d6_bits        A = 8 pixels (bit 7 = the left one) at (d6_x, d6_y) and to its right:
+;                  set bits d6_col, clear bits d6_bg ($ff = left alone). Not clipped
+;   d6_copy        A = n (1-255) pixels from the 28-bit pointer ptr0 to (d6_x, d6_y) and
+;                  to its right ($ff skipped when d6_transp bit 7 is set). Not clipped.
+;                  16 colours: each byte's low nibble
+;   d6_addr        d6_p = the byte of pixel (d6_x, d6_y) (NCM: l_d6_nb = which nibble)
 ;
-;   d6_target      A/X/Y = bits 16-23, 24-31 of the buffer to draw into (bank aligned, may
+;   d6_target      A/X = bits 16-23, 24-31 of the buffer to draw into (bank aligned, may
 ;                  be in attic: an off-screen buffer); d6_target_screen puts F640_BUF0 back
 ;
+; Colours are palette entries (256 colours) or 0-15 (16: the high bits are ignored).
 ; Needs fcm640 (F640_BUF0 is drawn into) and a font: D6_FONT, glyphs for ASCII 32-127,
 ; 8 bytes each, bit 7 = the left pixel. d6_p is a 4-byte base-page pointer (default ptr1).
 ;=======================================================================================
@@ -38,7 +45,7 @@ d6_tc:          .byte 0
 d6_cx0:         .word 0
 d6_cx1:         .word 639
 d6_cy0:         .word 0
-d6_cy1:         .word 199
+d6_cy1:         .word F640_H - 1
 l_d6_t:         .byte 0
 l_d6_n:         .word 0
 l_d6_dx:        .word 0
@@ -51,6 +58,11 @@ l_d6_str:       .word 0
 l_d6_gl:        .word 0
 l_d6_row:       .byte 0
 l_d6_fast:      .byte 0
+l_d6_nb:        .byte 0                 ; (NCM) the cursor's nibble: 0 low (even x), 1 high
+l_d6_pt:        .byte 0
+l_d6_bits:      .byte 0
+l_d6_cn:        .byte 0
+d6_transp:      .byte 0                 ; bit 7: d6_copy skips $ff
 d6_bk:          .byte `F640_BUF0        ; the buffer drawn into: bits 16-23, 24-31
 d6_hi:          .byte F640_BUF0 >> 24
 
@@ -72,9 +84,9 @@ d6_clip_all:
         sta d6_cx1
         lda #>639
         sta d6_cx1+1
-        lda #199
+        lda #<(F640_H - 1)
         sta d6_cy1
-        lda #0
+        lda #>(F640_H - 1)
         sta d6_cy1+1
         rts
 
@@ -116,7 +128,7 @@ d6_inside:
 _no:    clc
         rts
 
-; d6_p = the byte of pixel (d6_x, d6_y) (on screen)
+; d6_p = the byte of pixel (d6_x, d6_y) (on screen); NCM: l_d6_nb = x & 1
 d6_addr:
         lda d6_y
         and #7
@@ -125,12 +137,21 @@ d6_addr:
         asl
         sta l_d6_t
         lda d6_x
-        and #7
+        .if F640_NCM
+        and #15                         ; (y & 7) * 8 + (x & 15) / 2
+        lsr
+        .else
+        and #7                          ; (y & 7) * 8 + (x & 7)
+        .endif
         ora l_d6_t
-        sta d6_p                        ; (y & 7) * 8 + (x & 7)
-        lda d6_x+1                      ; xc = x >> 3
+        sta d6_p
+        lda d6_x+1                      ; c = x >> 3 (NCM: >> 4), the cell
         sta l_d6_t
         lda d6_x
+        .if F640_NCM
+        lsr l_d6_t
+        ror
+        .endif
         lsr l_d6_t
         ror
         lsr l_d6_t
@@ -138,7 +159,7 @@ d6_addr:
         lsr l_d6_t
         ror
         pha
-        and #3                          ; + (xc & 3) << 6
+        and #3                          ; + (c & 3) << 6
         lsr
         ror
         ror
@@ -147,9 +168,11 @@ d6_addr:
         pla
         lsr
         lsr
-        sta l_d6_t                      ; + (xc >> 2) << 8
-        lda d6_y
+        sta l_d6_t                      ; + (c >> 2) << 8
+        lda d6_y+1                      ; + the cell row: (y >> 3) * F640_ROWBYTES
         lsr
+        lda d6_y
+        ror
         lsr
         lsr
         tax
@@ -162,17 +185,111 @@ d6_addr:
         sta d6_p+2
         lda d6_hi
         sta d6_p+3
+        .if F640_NCM
+        lda d6_x
+        and #1
+        sta l_d6_nb
+        .endif
         rts
-l_d6_rowm:      .byte <((range(25) * 5120) >> 8)
-l_d6_rowh:      .byte >((range(25) * 5120) >> 8)
+l_d6_rowm:      .byte <((range(F640_ROWS) * F640_ROWBYTES) >> 8)
+l_d6_rowh:      .byte >((range(F640_ROWS) * F640_ROWBYTES) >> 8)
+
+; colour A at the cursor (d6_p, and l_d6_nb in NCM); X and Y kept, Z = 0
+l_d6_put:
+        ldz #0
+        .if F640_NCM
+        and #$0f
+        sta l_d6_pt
+        lda l_d6_nb
+        beq _lo
+        lda l_d6_pt                     ; odd x: the high nibble
+        asl
+        asl
+        asl
+        asl
+        sta l_d6_pt
+        lda [d6_p],z
+        and #$0f
+        bra _or
+_lo:    lda [d6_p],z
+        and #$f0
+_or:    ora l_d6_pt
+        .endif
+        sta [d6_p],z
+        rts
+
+; the cursor one pixel right: + 1 (NCM: every other pixel), or + 57 into the next cell
+; (X, Y kept)
+l_d6_step:
+        .if F640_NCM
+        lda l_d6_nb
+        eor #1
+        sta l_d6_nb
+        bne _r                          ; (low -> high nibble: the same byte)
+        .endif
+        lda d6_p
+        and #7
+        cmp #7
+        beq _cell
+        inc d6_p                        ; (cells are 64-byte aligned: no carry)
+        rts
+_cell:  clc
+        lda d6_p
+        adc #57
+        sta d6_p
+        bcc _r
+        inc d6_p+1
+        bne _r
+        inc d6_p+2
+_r:     rts
+
+d6_bits:
+        sta l_d6_bits
+        phx
+        jsr d6_addr
+        ldx #8
+_px:    asl l_d6_bits
+        bcc _bg
+        lda d6_col
+        bra _st
+_bg:    lda d6_bg
+        cmp #$ff
+        beq _sk
+_st:    jsr l_d6_put
+_sk:    jsr l_d6_step
+        dex
+        bne _px
+        plx
+        ldz #0
+        rts
+
+d6_copy:
+        sta l_d6_cn
+        phy
+        jsr d6_addr
+        ldy #0
+_px:    tya
+        taz
+        lda [ptr0],z
+        bit d6_transp
+        bpl _st
+        cmp #$ff
+        beq _sk
+_st:    jsr l_d6_put
+_sk:    jsr l_d6_step
+        iny
+        cpy l_d6_cn
+        bne _px
+        ply
+        ldz #0
+        rts
 
 d6_plot:
         jsr l_d6_inside
         bcc +
         jsr d6_addr
         lda d6_col
-        ldz #0
-        sta [d6_p],z
+        jsr l_d6_put
 +       rts
 
 ; d6_hline and d6_vline are one-row and one-column fills (the ends and Y are kept)
@@ -210,11 +327,13 @@ d6_vline:
 
 ; d6_fill: the rectangle d6_x..d6_x1, d6_y..d6_y1, clipped (the corners and Y are kept).
 ; By DMA, band by band (8 pixel rows: one cell row). A whole cell's rows in the band are
-; contiguous: one fill. A part cell: one fill down each of its columns (step 8).
+; contiguous: one fill. A part cell: one fill down each of its byte columns (step 8). NCM:
+; a lone pixel at either end of a byte (odd x0, even x1) is read, changed and written.
 L_D6W_X0        = 0                     ; l_d6w: a copy of d6_x .. d6_cy1
 L_D6W_Y0        = d6_y - d6_x
 L_D6W_X1        = d6_x1 - d6_x
 L_D6W_Y1        = d6_y1 - d6_x
+L_D6_CMASK      = F640_NCM ? 15 : 7     ; pixels in a cell - 1
 d6_fill:
         phy
         ldx #d6_cy1 + 1 - d6_x
@@ -246,11 +365,22 @@ d6_fill:
         ldy #L_D6W_Y0
         jsr l_d6_lt
         bmi _r
+        lda d6_col                      ; the fill byte (NCM: the colour in both nibbles)
+        .if F640_NCM
+        and #$0f
+        sta l_d6_t
+        asl
+        asl
+        asl
+        asl
+        ora l_d6_t
+        .endif
+        sta l_d6f_v
         lda l_d6w+L_D6W_X0              ; the first and last cells, and the columns in them
-        and #7
+        and #L_D6_CMASK
         sta l_d6f_xa
         lda l_d6w+L_D6W_X1
-        and #7
+        and #L_D6_CMASK
         sta l_d6f_xb
         ldx #L_D6W_X0
         jsr l_d6_cell
@@ -258,25 +388,24 @@ d6_fill:
         ldx #L_D6W_X1
         jsr l_d6_cell
         sta l_d6f_c1
+        ldx #L_D6W_Y1                   ; the last band
+        jsr l_d6_band
+        sta l_d6f_b1
+        ldx #L_D6W_Y0                   ; the first band, from row y0 & 7
+        jsr l_d6_band
+        sta l_d6f_b
         lda l_d6w+L_D6W_Y0
-        sta l_d6f_y
-_band:  lda l_d6f_y                     ; this band: rows ra .. rb
         and #7
         sta l_d6f_ra
-        lda l_d6f_y
-        lsr
-        lsr
-        lsr
-        tax
+_band:  ldx l_d6f_b                     ; this band: rows ra .. rb
         lda l_d6_rowm,x
         sta l_d6f_bm
         lda l_d6_rowh,x
         sta l_d6f_bh
         ldx #7
-        lda l_d6f_y                     ; (y1's band: to y1 & 7)
-        eor l_d6w+L_D6W_Y1
-        cmp #8
-        bcs +
+        lda l_d6f_b                     ; (y1's band: to y1 & 7)
+        cmp l_d6f_b1
+        bne +
         lda l_d6w+L_D6W_Y1
         and #7
         tax
@@ -287,17 +416,40 @@ _band:  lda l_d6f_y                     ; this band: rows ra .. rb
         sta l_d6f_n                     ; rows
         lda l_d6f_c0
         sta l_d6f_c
-_cell:  ldx #0                          ; columns pa .. pb of this cell
+_cell:  ldx #0                          ; pixels pa .. pb of this cell
         lda l_d6f_c
         cmp l_d6f_c0
         bne +
         ldx l_d6f_xa
 +       stx l_d6f_pa
-        ldx #7
+        ldx #L_D6_CMASK
         cmp l_d6f_c1
         bne +
         ldx l_d6f_xb
 +       stx l_d6f_pb
+        .if F640_NCM
+        lda l_d6f_pa                    ; odd first pixel: its high nibble alone
+        lsr
+        bcc +
+        tay
+        lda #1
+        jsr l_d6_nibs
+        inc l_d6f_pa
++       lda l_d6f_pb                    ; even last pixel: its low nibble alone
+        lsr
+        bcs +
+        tay
+        lda #0
+        jsr l_d6_nibs
+        dec l_d6f_pb
++       lda l_d6f_pb                    ; whole bytes left? (pb - pa can be -1 or -2)
+        sec
+        sbc l_d6f_pa
+        bmi _nc
+        lsr l_d6f_pa                    ; pixels -> byte columns
+        lsr l_d6f_pb
+        ldx l_d6f_pb
+        .endif
         lda l_d6f_pa                    ; the whole cell: one fill of rows * 8
         bne _cols
         cpx #7
@@ -310,7 +462,7 @@ _cell:  ldx #0                          ; columns pa .. pb of this cell
         ldy #0
         jsr l_d6_dma
         bra _nc
-_cols:  lda l_d6f_n                     ; else down each column
+_cols:  lda l_d6f_n                     ; else down each byte column
         ldx #8
         ldy l_d6f_pa
         jsr l_d6_dma
@@ -322,12 +474,12 @@ _nc:    lda l_d6f_c
         inc l_d6f_c
         cmp l_d6f_c1
         bcc _cell
-        lda l_d6f_y                     ; the next band, if y1 is past this one
-        ora #7
-        cmp l_d6w+L_D6W_Y1
+        lda l_d6f_b                     ; the next band, if y1 is past this one
+        cmp l_d6f_b1
         bcs _r
-        inc a
-        sta l_d6f_y
+        inc l_d6f_b
+        lda #0
+        sta l_d6f_ra
         jmp _band
 _r:     ply
         rts
@@ -354,27 +506,39 @@ l_d6_clamp:
         sta l_d6w+1,x
 +       rts
 
-; A = the word l_d6w + X (0-639) >> 3
+; A = the word l_d6w + X (0-639) >> 3 (NCM: >> 4): its cell
 l_d6_cell:
         lda l_d6w+1,x
         asl
         asl
         asl
         asl
+        .if !F640_NCM
         asl
+        .endif
         sta l_d6_t
         lda l_d6w,x
         lsr
         lsr
         lsr
+        .if F640_NCM
+        lsr
+        .endif
         ora l_d6_t
         rts
 
-; fill A bytes with d6_col, destination step X, from column Y of row ra of cell c in this
-; band
-l_d6_dma:
-        sta l_d6_fj_n
-        stx l_d6_fj_st
+; A = the word l_d6w + X (0-511) >> 3: its band (cell row)
+l_d6_band:
+        lda l_d6w+1,x
+        lsr
+        lda l_d6w,x
+        ror
+        lsr
+        lsr
+        rts
+
+; d6_p = the byte at column Y of row ra of cell c in this band (28 bits)
+l_d6_cadr:
         lda l_d6f_ra                    ; (c & 3) << 6 | ra << 3 | column
         asl
         asl
@@ -389,38 +553,71 @@ l_d6_dma:
         ror
         ror
         ora l_d6_t
-        sta l_d6_fj_d
+        sta d6_p
         lda l_d6f_c                     ; + (c >> 2) << 8 + the band
         lsr
         lsr
         clc
         adc l_d6f_bm
-        sta l_d6_fj_d+1
+        sta d6_p+1
         lda l_d6f_bh
         adc d6_bk
-        pha
+        sta d6_p+2
+        lda d6_hi
+        sta d6_p+3
+        rts
+
+; fill A bytes with l_d6f_v, destination step X, from column Y of row ra of cell c in this
+; band
+l_d6_dma:
+        sta l_d6_fj_n
+        stx l_d6_fj_st
+        jsr l_d6_cadr
+        lda d6_p
+        sta l_d6_fj_d
+        lda d6_p+1
+        sta l_d6_fj_d+1
+        lda d6_p+2
         and #$0f
         sta l_d6_fj_b
-        pla
+        lda d6_p+2                      ; the megabyte: bits 20-23, then 24-27 above them
         lsr
         lsr
         lsr
         lsr
-        sta l_d6_fj_mb                  ; (bits 20-23, then 24-27 above them)
-        lda d6_hi
+        sta l_d6_fj_mb
+        lda d6_p+3
         asl
         asl
         asl
         asl
         ora l_d6_fj_mb
         sta l_d6_fj_mb
-        lda d6_col
+        lda l_d6f_v
         sta l_d6_fj_v
         lda #>l_d6_fj
         sta DMA_ADDRMSB
         lda #<l_d6_fj
         sta DMA_ADDRLSB_ETRIG
         rts
+
+        .if F640_NCM
+; (NCM) one nibble (A = 0 low, 1 high) of byte column Y, down the band's l_d6f_n rows of
+; cell c, set to d6_col
+l_d6_nibs:
+        sta l_d6_nb
+        jsr l_d6_cadr
+        ldx l_d6f_n
+-       lda d6_col
+        jsr l_d6_put                    ; (Z = 0: d6_p moves instead)
+        clc
+        lda d6_p
+        adc #8
+        sta d6_p
+        dex
+        bne -
+        rts
+        .endif
 
 l_d6_fj:        .byte DMAOPT_F018B, DMAOPT_DST_MB
 l_d6_fj_mb:     .byte 0
@@ -438,7 +635,8 @@ l_d6f_c0:       .byte 0
 l_d6f_c1:       .byte 0
 l_d6f_xa:       .byte 0
 l_d6f_xb:       .byte 0
-l_d6f_y:        .byte 0
+l_d6f_b:        .byte 0
+l_d6f_b1:       .byte 0
 l_d6f_ra:       .byte 0
 l_d6f_pa:       .byte 0
 l_d6f_pb:       .byte 0
@@ -446,6 +644,7 @@ l_d6f_c:        .byte 0
 l_d6f_n:        .byte 0
 l_d6f_bm:       .byte 0
 l_d6f_bh:       .byte 0
+l_d6f_v:        .byte 0
 
 d6_frame:
         lda d6_y                        ; save the corners
@@ -493,10 +692,14 @@ d6_frame:
         rts
 
 ; Bresenham, every pixel clipped. When both ends are inside the clip (so every pixel is),
-; the pixels' address steps along with them instead (l_d6_fast).
+; the pixels' address steps along with them instead (l_d6_fast; 256 colours only).
 d6_line:
+        .if F640_NCM
+d6_line_in:
+        .endif
         lda #0
         sta l_d6_fast
+        .if !F640_NCM
         jsr l_d6_inside                 ; both ends inside?
         bcc l_d6_slow
         ldx #d6_x1 - d6_x
@@ -507,6 +710,7 @@ d6_line_in:                             ; (the caller knows both ends are inside
         sta l_d6_fast
         jsr d6_addr
         ldz #0
+        .endif
 l_d6_slow:
         sec                             ; dx = |x1 - x|, sx
         lda d6_x1
@@ -616,7 +820,7 @@ _ny:    ; e2 <= dx: err += dx, y += sy
         sta l_d6_err+1
         lda l_d6_sy
         bmi _up
-        inc d6_y                        ; down: + 8, or + 5120 - 56 into the next cell row
+        inc d6_y                        ; down: + 8, or + a cell row - 56 into the next
         bne +
         inc d6_y+1
 +       lda d6_y
@@ -625,10 +829,10 @@ _ny:    ; e2 <= dx: err += dx, y += sy
         lda #8
         ldx #0
         bra _dy
-+       lda #<(5120 - 56)
-        ldx #>(5120 - 56)
++       lda #<(F640_ROWBYTES - 56)
+        ldx #>(F640_ROWBYTES - 56)
         bra _dy
-_up:    lda d6_y                        ; up: - 8, or - (5120 - 56)
+_up:    lda d6_y                        ; up: - 8, or - (a cell row - 56)
         bne +
         dec d6_y+1
 +       dec d6_y
@@ -639,8 +843,8 @@ _up:    lda d6_y                        ; up: - 8, or - (5120 - 56)
         lda #<-8
         ldx #>-8
         bra _dy
-+       lda #<-(5120 - 56)
-        ldx #>-(5120 - 56)
++       lda #<-(F640_ROWBYTES - 56)
+        ldx #>-(F640_ROWBYTES - 56)
 _dy:    jsr l_d6_padd
         jmp _l
 ; x += A (1 or -1): + 1, or + 64 - 7 into the next cell
@@ -754,27 +958,13 @@ d6_char:
 _r:
         jsr l_d6_inside                 ; this row inside the clip? (column only checked once)
         bcc _next
-        jsr d6_addr
         lda l_d6_gl
         sta tmp6
         lda l_d6_gl+1
         sta tmp6+1
         ldy l_d6_row
         lda (tmp6),y
-        sta l_d6_t
-        ldz #0
-_px:    asl l_d6_t
-        bcc _bgp
-        lda d6_col
-        bra _st
-_bgp:   lda d6_bg
-        cmp #$ff
-        beq _skip
-_st:    sta [d6_p],z
-_skip:  inz
-        cpz #8
-        bne _px
-        ldz #0
+        jsr d6_bits
 _next:
         inc d6_y
         bne +
