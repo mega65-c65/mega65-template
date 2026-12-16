@@ -36,7 +36,10 @@
 ;                    Character (shift s, row p, column c) = ptr1 / 64 + (s * (h+1) + p) *
 ;                    RRB_W + c, which is what rrb_put_obj uses.
 ;   rrb_flip         show the buffer just drawn at the next frame IRQ (doesn't wait); the
-;                    next rrb_begin must come after that IRQ (wait_frame)
+;                    next rrb_begin must come after that IRQ (wait_frame). rrb_textx (the
+;                    text start, VIC4_TEXTXPOS, default $50) is shown with it: a fine
+;                    horizontal scroll that changes in the same frame as the buffer
+;                    (lib/tilemap.asm sets it)
 ;   rrb_present      rrb_flip and wait for it
 ;   rrb_irq          call once a frame from the frame IRQ hook (lib/system.asm): does a
 ;                    requested flip (screen and colour RAM pointers)
@@ -68,7 +71,10 @@ RRB_ROW_BYTES   = RRB_CELLS * 2
 RRB_BUF_BYTES   = RRB_ROWS * RRB_ROW_BYTES
 RRB_SLOT_BYTES  = (RRB_W + 1) * 2
 RRB_BLANK       = RRB_BLANK_ADDR / 64
-RRB_OFFSCREEN   = 320 + 8                ; GOTOX of an empty slot
+RRB_OFFSCREEN   = 320                    ; GOTOX of an empty slot: the right border. Its
+                                         ; characters are blank (see-through). Past 320,
+                                         ; Xemu fills the gap from the border to the GOTOX
+                                         ; with a blue stripe over the border
         .cerror RRB_ROW_BYTES > 256, "RRB rows over 128 cells (rrb_init indexes a row with Z)"
         .cerror RRB_SCR1 - RRB_SCR0 < RRB_BUF_BYTES || RRB_COL1 - RRB_COL0 < RRB_BUF_BYTES, "RRB buffers overlap"
 
@@ -81,7 +87,9 @@ rrb_ccol:       .byte 0
 rrb_obj_h:      .byte 2
 rrb_shift_add:  .byte 0
 rrb_back:       .byte 0                 ; buffer being drawn (0/1)
+rrb_textx:      .byte $50               ; text start for the buffer being drawn
 l_rrb_req:      .byte 0                 ; 0 none, 1 show 0, 2 show 1
+l_rrb_tx:       .byte $50               ; rrb_textx as it was at rrb_flip
 l_rrb_used:     .fill RRB_ROWS
 l_rrb_rowlo:    .byte <(range(RRB_ROWS) * RRB_ROW_BYTES + RRB_COLS * 2)
 l_rrb_rowhi:    .byte >(range(RRB_ROWS) * RRB_ROW_BYTES + RRB_COLS * 2)
@@ -468,6 +476,8 @@ l_rpo_next:
 l_rpo_char:     .word 0
 
 rrb_flip:
+        lda rrb_textx
+        sta l_rrb_tx
         lda rrb_back
         inc a
         sta l_rrb_req
@@ -487,6 +497,8 @@ rrb_irq:
         beq +
         dec a
         jsr l_rrb_show
+        lda l_rrb_tx
+        sta VIC4_TEXTXPOS
         lda #0
         sta l_rrb_req
 +       rts

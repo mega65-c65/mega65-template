@@ -351,6 +351,7 @@ The multiplier's output is live: `MULTOUT` changes as soon as an input does. To 
 - Screen RAM pointer `$D060-$D063`, CHARPTR `$D068-$D06A` (24 bits; `$D06B` is the 16-colour sprite enables), COLPTR `$D064-$D065`.
 - The VIC-IV can't fetch from attic: DMA anything shown into chip RAM.
 - A 256-line display needs PAL. 60 Hz logic on 50 Hz PAL: 6 logic ticks every 5 frames.
+- **PAL or NTSC:** `$D06F` bit 7 is set on a 60 Hz NTSC display. Game logic stepped once a frame runs 20% faster on NTSC (the mega65-smb3 port corrected its music this way but not its physics, and then patched NTSC delays by hand). Run logic, timers and music at 50 Hz instead: skip one tick in six on NTSC and draw every frame (`lib/system.asm` `tick50`). Keep presses from a skipped frame for the next tick (`lib/plat.asm` `pl_latch`). Checked in mega65-emu with `--ntsc`: 597 frames, 498 ticks.
 - **[Xemu]** Xemu ignores mid-frame `TEXTXPOS` and side-border changes, so raster splits for scrolling don't work there. Bake fine scroll into the framebuffer instead.
 
 ### Palette
@@ -401,6 +402,9 @@ The multiplier's output is live: `MULTOUT` changes as soon as an input does. To 
 - Each row: the background cells, then overlay cells. Each soft-sprite row is `GOTOX x` (with the transparent-overlay flag) followed by its tiles. End every row with `GOTOX right edge` plus a blank tile.
 - The visible 2 KB colour window limits a row to 80 bytes (6 sprite rows plus the terminator in a 40-column layout).
 - Restore each row before appending overlays every frame.
+- **[Xemu] Empty slots: GOTOX to the right border (320), not past it.** Xemu draws nothing past the right border, but it fills the gap between the border and a GOTOX target further right with a blue stripe drawn over the border (8 px for GOTOX 328, wider the further it goes). mega65-emu doesn't. `lib/rrb.asm` uses 320; the slot's blank characters are see-through, so drawing them over the last column changes nothing.
+- **Scrolling a wide map under RRB objects** (`lib/tilemap.asm`, `private/examples/platdemo.asm`): 41 background cells a row (one more for the fine scroll), the visible window DMA'd from a 16-bit character map in attic into the back buffer each frame, and the fine scroll as the text start (`TEXTXPOS` = `$50` - 2 * (x & 7)), which slides the first cell under the left border. Change the text start **in the same frame IRQ as the buffer flip** (`rrb_textx`), or the picture jumps a pixel for a frame. GOTOX positions count from the text start, so an object at world x goes at GOTOX x - (camera & ~7). Works the same in Xemu and mega65-emu. A status bar in the same screen moves with the fine scroll (one text start for the whole screen; Xemu ignores mid-frame changes). An object partly off the left edge can't be drawn (GOTOX can't go negative), so it disappears 0-15 px early.
+- **[Xemu]** A wider side border (`$D05C`) moved the left edge in Xemu but not the right one, so the C64-style "38 columns" trick can't hide the scroll column on the right there.
 
 ### Hardware sprites
 
@@ -489,6 +493,8 @@ The multiplier's output is live: `MULTOUT` changes as soon as an input does. To 
 
 - The CIA reverses the ports: `$DC00` = port 2, `$DC01` = port 1. Bits (active low): 0 up, 1 down, 2 left, 3 right, 4 fire.
 - The keyboard matrix needs `$DC02 = $FF`, `$DC03 = 0` after the 40 MHz switch, or it returns the last row written.
+- **A joystick in port 1 types phantom keys:** it pulls the keyboard's row lines (`$DC01`) low, so every column scan sees its bits as pressed keys. Read port 1 with no column selected and mask those rows out of the scan (`lib/input.asm` `joy_key_mask`, from the mega65-smb3 port).
+- The function keys are in column 0 of the matrix: F7 row 3, F1 row 4, F3 row 5, F5 row 6 (`lib/input.asm` `KEY_F1` ... in `key_extra` / `key_new`).
 - `$D610` is the hardware key queue (ASCII-like): 0 = empty; skip `$FF`; write anything to dequeue. It gives `{ } [ ] _ | \ ~` as printed. Function keys are `$F1/$F3/$F5/$F7` (not C64 PETSCII `$85-$88`).
 - `$D619` injects a PETSCII key (automation from tests or BASIC) [Xemu].
 - `$D611` is the modifiers held now: bit 0 right shift, 1 left shift, 2 CTRL, 3 MEGA, 4 ALT, 5 NO SCROLL, 6 CAPS LOCK. `$D60A` bits 0-6 are the same for the event at the top of the queue. (Book, appendix F.)
@@ -591,6 +597,7 @@ The multiplier's output is live: `MULTOUT` changes as soon as an input does. To 
 - **STZ on VIC-IV registers.**
 - **RAM at power-on:** random on hardware, zero in Xemu.
 - **Mid-frame TEXTXPOS changes:** Xemu ignores them.
+- **RRB GOTOX past the right border:** Xemu draws a blue stripe over the border (see "RRB").
 - **Writes to unmapped addresses:** Xemu logs "Unhandled memory write" with the address and PC; hardware silently loses them.
 
 When something works in Xemu and not on hardware, suspect the environment (MAP, `$01`, `$D030`, IRQ state, hardcoded boot values) before the logic. Save and restore boot state rather than hardcoding it.

@@ -20,6 +20,7 @@ VIC4_CHRCOUNT           = $D05E
 VIC4_SCRNPTR            = $D060         ; 28 bit
 VIC4_COLPTR             = $D064
 VIC4_DISPROWS           = $D07B
+VIC4_PALNTSC            = $D06F         ; bit 7 = NTSC (60 Hz), clear = PAL (50 Hz)
 
 VIC4_CHARPTR            = $D068         ; 24 bit charset address (text modes)
 

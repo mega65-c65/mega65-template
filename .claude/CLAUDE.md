@@ -48,12 +48,17 @@ first commit, so `private/`, `target/` and generated files stay out of the proje
   - VIC-IV hardware sprites;
   - RRB software sprites drawn by the VIC-IV (`rrb`: any number of objects at pixel positions
     over a character background, double-buffered);
+  - platform games: a scrolling map under RRB objects (`tilemap`), tile collision with slopes
+    and one-way platforms (`tilecoll`), an actor pool with physics, patrols and stomping
+    (`actors`), a player controller with variable jumps, coyote time and a jump buffer
+    (`plat`); `private/examples/platdemo.asm` uses them all;
+  - 50 Hz game ticks on PAL and NTSC (`system` `tick50`);
   - C64 graphics converters;
   - 40/80-column text console;
   - a Windows 95-style GUI on the 640x200 screen (`lib/gui`: windows, menus, buttons, text
     boxes and areas, lists, drop-downs, text views, skins, cut and paste; from MegaNet;
     `private/examples/guidemo.asm`);
-  - audio DMA, streaming and SID effects;
+  - audio DMA, streaming, SID effects (with priorities) and a small SID music sequencer;
   - real-time clock;
   - maths and random numbers.
 
@@ -329,6 +334,8 @@ Then install your own `$FFFE` IRQ.
    - `text`: text-mode games and tools.
    - `rrb`: character-based software sprites the VIC-IV draws itself (many objects over a
      character background, little CPU time).
+   - `rrb` + `tilemap` + `tilecoll` + `actors` + `plat`: side-scrolling platformers (start from
+     `private/examples/platdemo.asm`; `src/lib/README.md` "Platform games").
    - NCM or RRB parallax: see the reference code listed in `src/lib/README.md`.
 3. Start from `src/main.asm` and include the modules. The game logic (objects, rules, waves,
    levels) is game-specific.

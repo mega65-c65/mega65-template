@@ -9,12 +9,19 @@
 ;                      calls the routine in irq_hook (set it before or after; 0 = none).
 ;                      CIA interrupts are masked. Call with interrupts off, then cli.
 ;   wait_frame         returns at the start of the next frame
+;   tick50             call once a frame: carry clear = run a 50 Hz game tick this frame,
+;                      carry set = skip it. On a 60 Hz (NTSC) display every 6th frame is
+;                      skipped, so game logic, physics, timers and music run at the same
+;                      speed on PAL and NTSC. Draw every frame; tick only on carry clear.
 ;
 ; The hook runs inside the IRQ: it must leave tmp*/ptr* alone (they belong to the
 ; main program) - give it its own variables.
 ;=======================================================================================
 
 IRQ_LINE        = 250                   ; below the 25 text rows (PAL); change per project
+        .weak
+VIC4_PALNTSC    = $D06F                 ; (for a project whose platform.asm lacks it)
+        .endweak
 
 TAKEOVER .macro
         sei
@@ -129,3 +136,19 @@ wait_frame:
 -       cmp frame_count                 ; (a memory read: audio DMA needs idle cycles)
         beq -
         rts
+
+tick50:
+        bit VIC4_PALNTSC                ; bit 7 set: a 60 Hz NTSC display
+        bpl l_t50_run
+        inc l_t50_n
+        lda l_t50_n
+        cmp #6
+        bcc l_t50_run
+        lda #0
+        sta l_t50_n
+        sec                             ; the 6th frame: no tick
+        rts
+l_t50_run:
+        clc
+        rts
+l_t50_n:        .byte 0

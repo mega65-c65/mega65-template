@@ -21,9 +21,14 @@
 ;   palette  palette colours and fades
 ;   c64gfx   C64 sprite / charset / Koala -> Full Colour
 ;   hwsprite VIC-IV hardware sprites
+;   rrb      RRB software sprites drawn by the VIC-IV over a character screen
+;   tilemap  scrolling character map in attic under RRB objects       (platform games)
+;   tilecoll tile collision: solid, one-way, slopes, swept floor probe
+;   actors   actor pool: physics, patrol, overlap, stomp
+;   plat     player controller: variable jump, coyote time, jump buffer
 ;   text     40 / 80 column text console
 ;   audio    audio DMA + mixer, samples, streaming from attic
-;   sid      SID sound effects
+;   sid      SID sound effects and a music sequencer
 ;   rtc      real-time clock
 ;   math     hardware multiply / divide, random numbers
 ;   fixed    16.16 fixed point on the Q register (+ lib/fixed_zp.asm in zp.asm)

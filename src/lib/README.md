@@ -3,13 +3,15 @@ MEGA65 library modules
 
 Include only what a project needs, after `platform.asm`, `lib/zp.asm` and the project's `zp.asm`.
 Each file documents its routines at the top. Everything was tested in Xemu:
-`private/examples/libdemo.asm`, `libdemo2.asm` and `libdemo3.asm` (kept out of git) between them use every module. The code comes
-from mega-dust, mega-kong, deluxepaint65, mega-simcity, mega-elite, mega-python and
-little-mega-people.
+`private/examples/libdemo.asm`, `libdemo2.asm` and `libdemo3.asm` (kept out of git) between them use every module;
+`private/examples/platdemo.asm` uses the platform-game modules (`tilemap`, `tilecoll`, `actors`, `plat`),
+tested in Xemu and mega65-emu. The code comes
+from mega-dust, mega-kong, deluxepaint65, mega-simcity, mega-elite, mega-python,
+little-mega-people and (the platform-game methods) mega65-smb3.
 
 | Module | Needs | Gives |
 |--------|-------|-------|
-| `system.asm` | – | `#TAKEOVER` (macro), `irq_install` + `irq_hook` (per-frame routine), `wait_frame`, `rom_unprotect` |
+| `system.asm` | – | `#TAKEOVER` (macro), `irq_install` + `irq_hook` (per-frame routine), `wait_frame`, `rom_unprotect`, `tick50` (carry clear = run a game tick this frame: skips one frame in six on NTSC, so logic and music keep PAL speed) |
 | `dma.asm` | – | `#DMA_RUN list`, `dma_job` / `dma_go`, `dma_fill`, `dma_copy_far` (28-bit, splits at 1 MB boundaries), `dma_blit` list |
 | `loader.asm` | dma | Boot-time KERNAL loading: `load_file` (to chip RAM), `load_to_attic` (through a staging buffer), `mount_d81` (HYPPO, D81 from the SD card), `print` |
 | `unpack.asm` | loader, dma | Boot-time `load_packed_to_attic`: files packed by `tools/pack.py` (zero runs; graphics often halve), unpacked through chip RAM into attic. `unpack` on its own |
@@ -17,7 +19,7 @@ little-mega-people.
 | `overlay.asm` | dma, loader | Code overlays: more program than fits below `$D000`. `ovl_boot_load` (boot: every `OVLn` file into attic), `ovl_init`, `ovl_load` (one DMA into the window), `ovl_reload` (after disk calls), `#FAR OVL_X, routine` (call into another overlay and back, both keeping their variables; nests). See "Overlays" below |
 | `kfile.asm` | – | `kfile_save` / `kfile_load` **after** the takeover (high scores, save games), through a KERNAL trampoline below `$2000`. `kfile_capture` must run at boot. |
 | `kstream.asm` | – | SEQ and PRG files of any size **after** the takeover, a block at a time: `kst_open`, `kst_read`, `kst_write`, `kst_close`, `kst_status`, `kst_command` (DOS commands), `kst_getc` (a byte at a time), `kst_exists`, `kst_remove`, `kst_name_put`, `kst_present`, and `kst_dev` for the drive; directories (open `$`). `kst_to_basic` returns to READY. `kst_capture` must be the first call at boot. Its trampoline is `kstream_tramp.asm`. Options: `KS_SRC_OUT` (the trampoline's source in section `ks_src`, for under the variables) and `KS_LOWSAVE` (`$0200-$15FF` the program's after `kst_low_take`): see "More room in bank 0" |
-| `input.asm` | – | `read_input`: both joysticks, cursor keys, WASD, SPACE/RETURN fire, RUN/STOP; `joy`/`joy_new`, `dbg_joy`. Each source alone too, for two players: `joy_port1`, `joy_port2`, `joy_keys` |
+| `input.asm` | – | `read_input`: both joysticks, cursor keys, WASD, SPACE/RETURN fire, RUN/STOP, F1/F3/F5/F7 (`key_extra` / `key_new`); `joy`/`joy_new`, `dbg_joy`. Each source alone too, for two players: `joy_port1`, `joy_port2`, `joy_keys`. A port-1 joystick doesn't type phantom keys (`joy_key_mask`) |
 | `keyboard.asm` | – | `key_get` / `key_wait` / `key_flush`: typed keys from the `$D610` hardware queue (for text entry); `dbg_keys` injection |
 | `mouse.asm` | – | `mouse_init` / `mouse_poll`: 1351 mouse in either port, clamped position, debounced click and release edges. Also reads an Amiga mouse, which the core shows as a 1351 by default |
 | `amouse.asm` | – | `amouse_init` / `amouse_sample` (often) / `amouse_poll` (once a frame) / `amouse_done`: an Amiga mouse read raw from its quadrature lines, with the core's 1351 emulation turned off for its port (`$D61B`); same position and click variables as `mouse.asm`, prefixed `amouse_` |
@@ -35,11 +37,15 @@ little-mega-people.
 | `hwsprite.asm` | – | The VIC-IV's 8 hardware sprites: `hws_init` (16-bit pointers, Xemu/hardware detection), `hws_shape`, `hws_place` (screen coordinates, all high bits, hardware X correction), `hws_on`/`off`, `hws_colour`, `is_real_hw`. VIC-IV extras: `hws_full_colour` (16 colours, 16 px wide), `hws_height` (tall sprites), `hws_pal_bank` / `hws_pal_edit` (a palette bank of their own; `hws_screen_bank`). `hws_from_bitmap`: 16-colour sprite data from 256-colour pixels anywhere (a tile, part of a framebuffer, attic): any width up to 16, any height up to 64, a pixel step (2 for art drawn two screen pixels to one in H640), a row stride and a colour table; the rest see-through |
 | `text.asm` | dma | 40 or 80 column text console without the KERNAL: `text_init`, `text_clear`, `text_goto`, `putc`, `puts`, `#PRINT`, `put_hex`, `put_dec`; scrolls by DMA |
 | `gui/` | fcm640, draw640, font8, dma, mouse, hwsprite, keyboard | A Windows 95-style GUI on the 640x200 screen: windows, menus, buttons, text boxes and areas, lists, drop-downs, text views (links, bold, buttons), skins, cut and paste. See `src/lib/gui/README.md`; `private/examples/guidemo.asm` is a small program using it. Shared with MegaNet: keep the copies the same |
-| `rrb.asm` | dma | RRB (raster rewrite buffer) software sprites: the VIC-IV draws any number of objects itself over a 16-bit character screen (FCM / NCM / text background cells from a template, then GOTOX overlay slots each row), double-buffered. `rrb_init`, `rrb_bg_set` (a background cell), `rrb_begin` (a frame: template copied in by DMA), `rrb_put` (one object row at pixel X), `rrb_put_obj` (a whole object at pixel X/Y), `rrb_make_shifts` (FCM characters for the 8 vertical pixel offsets, optional palette offset for recoloured copies), `rrb_flip` / `rrb_present`, `rrb_irq` (call from the frame hook). The test disk's part 3 (`asm/rrbdemo.asm` in mega65-emu) shows 24 objects over a plasma |
+| `rrb.asm` | dma | RRB (raster rewrite buffer) software sprites: the VIC-IV draws any number of objects itself over a 16-bit character screen (FCM / NCM / text background cells from a template, then GOTOX overlay slots each row), double-buffered. `rrb_init`, `rrb_bg_set` (a background cell), `rrb_begin` (a frame: template copied in by DMA), `rrb_put` (one object row at pixel X), `rrb_put_obj` (a whole object at pixel X/Y), `rrb_make_shifts` (FCM characters for the 8 vertical pixel offsets, optional palette offset for recoloured copies), `rrb_flip` / `rrb_present` (with `rrb_textx`, a fine scroll shown in the same frame), `rrb_irq` (call from the frame hook). The test disk's part 3 (`asm/rrbdemo.asm` in mega65-emu) shows 24 objects over a plasma |
+| `tilemap.asm` | dma, rrb | A sideways-scrolling character map wider than the screen, in attic, under RRB objects: `tm_init`, `tm_follow` (camera with a dead zone, kept in the map), `tm_clamp`, `tm_draw` (the 41 visible cells a row by DMA into the back buffer, fine scroll into `rrb_textx`), `tm_origin` (world x to RRB x). Needs `RRB_COLS = 41`. See "Platform games" |
+| `tilecoll.asm` | – | Tile collision, one byte per 16x16 cell: empty, solid, one-way platforms, slopes (16-byte height profiles), and game-defined solid / non-solid values. `tc_cell` (with a `tc_override` hook for timed changes), `tc_set`, `tc_wall`, `tc_ceiling`, `tc_floor_pt`, `tc_ground` (swept floor probe with ground snap: no falling through floors, follows slopes) |
+| `actors.asm` | tilecoll, tilemap, rrb | An actor pool (player, enemies, items): 16.8 positions, 8.8 velocities, update / draw routines by type, `act_spawn`, `act_free`, `act_update_all` (wakes actors as the camera reaches them), `act_draw_all`, `act_move` (gravity, walls, floors, slopes, ceilings, the bumped cell), `act_walk` (patrol, turning at walls and optionally at ledges), `act_overlap`, `act_stomp` (stomp or hurt, from last tick's feet) |
+| `plat.asm` | actors, input | Platformer player controller: acceleration, friction, skid, a jump as high as fire is held, coyote time, jump buffer (`pl_control`, `pl_latch`, `pl_reset`); tunings `.weak` |
 | `tileset.asm` | dma | MCTS tilesets (`docs/TILESET_FORMAT.md`, built by `tools/mcts.py`) kept in attic: `tset_open` (checks the file, indexes tiles by ID), `tset_find` (size and attic address by ID), `tset_copy` (a tile's characters to any address by DMA), `tset_palette` (the file's colours to the VIC). Load the file at boot with `load_to_attic` to `TSET_ATTIC`. `private/examples/tsetdemo.asm` |
 | `palette.asm` | video_fcm | `pal_set`, `pal_set_level` (brightness 0-255), `pal_fade_out` / `pal_fade_in` |
 | `audio.asm` | – | `audio_init` (mixer routing), `audio_play` / `audio_stop` (samples on any channel), `stream_start` / `stream_frame` (long 8-bit or packed 4-bit audio from attic) |
-| `sid.asm` | – | `sid_init`, `sfx_play`, `sfx_frame`: table-driven SID effects; `SID_MIRROR` = a second SID's address sends every write there too, for both speakers |
+| `sid.asm` | – | `sid_init`, `sfx_play`, `sfx_frame`: table-driven SID effects (`SFX_PRIO` = 1: `sfx_prio` stops a jump cutting off a jingle); `SID_MIRROR` = a second SID's address sends every write there too, for both speakers. Music: `mus_play` / `mus_stop` / `mus_tick` / `mus_live`, a 1-3 voice event sequencer (frames, a note per voice; rests, holds, a loop point) with a semitone table |
 | `rtc.asm` | – | `rtc_read`: time and date in binary, 24-hour, validated (handles Xemu's binary month) |
 | `fixed.asm` | – | 16.16 signed fixed point on the 32-bit Q register: `fmul`, `fdiv`, `fsqrt` (exact floor, Newton on the divider), `ppow` (Phong powers); `#MOVQ #ADDQ #SUBQ #NEGQ #FMUL #FDIV`, vector `#VADD #VSUB #VSCALE #DOT`, the Q shifts 64tass lacks (`#ASLQ_Q` ...), compare-and-branch segments (`#BGTQ #BLEQ #BLTQ #BEQZ #BNEZ`), `#ABSQ`, `#DBLQ`, `FX(v)` for tables. Include `lib/fixed_zp.asm` inside the project's base-page block (39 bytes) |
 | `fixtrig.asm` | fixed | `fsin_deg` / `fcos_deg`: sine and cosine of an angle in degrees (16.16), whole degrees from a table and linear in between. `FT_PTR`: a base-page word it may change (default `ptr0`) |
@@ -65,6 +71,8 @@ Override any default by defining the symbol before the `.include` (the defaults 
 | Audio ring | `$14000`-`$15FFF` | Must be chip RAM for audio DMA |
 | `fcm640` buffers 0 / 1 | `$40000` / `$20000` (or attic) | 128,000 bytes each; screen RAMs `$12000` and `$13000` (4000 bytes each, bank 1) |
 | RRB buffers | `$40000` / `$41000` screen, colour RAM `+$1000` / `+$2000`, templates `$42000` / `$43000` | `rrb.asm` (`RRB_*`, `.weak`): 25 rows x (40 + slots x 3) cells x 2 bytes each |
+| Collision map | `$48000` | `tilecoll.asm` (`TC_MAP`): width x height bytes; chip RAM is the fastest for the CPU |
+| Scrolling map | `$8200000` | `tilemap.asm` (`TM_MAP`): width x rows x 2 bytes |
 | FCM sprites | `$20000`-`$3FFFF` | Call `rom_unprotect` first. The text font is read from `$29800`, so don't overwrite it while text mode is in use. |
 | Framebuffer A / picture | `$40000` | 64,000 bytes at 25 rows |
 | Framebuffer B | `$50000` | |
@@ -171,6 +179,64 @@ Data an overlay reads only now and then (help text, error messages) can go past 
 its file (`.fill OVL_END - *, 0` first). `ovl_load` copies only the window, so it stays in
 attic at `OVL_ATTIC + n * $10000 + (address - OVL_BASE)`, and the overlay DMAs in what it
 needs. `docs/MEGA65_NOTES.md` section 11 has the rest of what was learned.
+
+## Platform games
+
+`tilemap`, `tilecoll`, `actors` and `plat` together make a side-scrolling platformer;
+`private/examples/platdemo.asm` is a complete small one (level as text, graphics made by the
+assembler) to start from. Frame order:
+
+```
+main_loop:  jsr wait_frame
+            jsr read_input
+            jsr pl_latch            ; keep presses for a skipped NTSC frame
+            jsr tick50
+            bcs draw                ; no game tick this frame (NTSC)
+            jsr act_update_all      ; player (pl_control) and enemies (act_walk, act_stomp)
+            ...                     ; tm_target = player centre: jsr tm_follow; sfx_frame; mus_tick
+draw:       jsr rrb_begin
+            jsr tm_draw
+            jsr act_draw_all
+            jsr rrb_flip            ; buffer and fine scroll shown together
+            bra main_loop
+irq hook:   jmp rrb_irq
+```
+
+What the modules do, and why (methods taken from the mega65-smb3 port, kept where they worked
+and changed where they didn't):
+
+- **Collision is separate from graphics:** one byte per 16x16 cell, classified by value range,
+  so changing a tile's art never changes its physics, and a block that "bounces" stays solid in
+  its cell while only its picture moves.
+- **Swept floor probe:** feet are tested every pixel from last tick's height to this tick's, so
+  a fast fall can't skip a floor. On the ground the window grows by `TC_STEP_UP` both ways, so
+  bodies stick to downhill slopes and step up rises instead of bouncing or stopping.
+- **Slopes** are height profiles; the foot under the body's centre decides on a slope, walls are
+  tested only in the top half of the body so slopes and steps are walked, not bumped.
+- **One-way platforms** count only for feet that come down onto their top row.
+- **Stomp or hurt** is decided from where the stomper's feet were last tick, not from overlap
+  depth.
+- **Actors wake when the camera reaches them** (`ACT_MARGIN`) and wait while it's away: no spawn
+  lists, and enemies don't wander off before the player arrives.
+- **Fixed point and 50 Hz ticks:** 16.8 positions and 8.8 velocities give smooth acceleration;
+  `tick50` keeps the speeds the same on NTSC. The smb3 port used whole-pixel steps and ran 20%
+  faster on NTSC.
+- **Responsive jumps:** variable height, coyote time and a jump buffer (`plat.asm`).
+
+Structure a real game around data, not code (lessons from mega65-smb3, which put level
+coordinates and level-specific branches throughout its engine):
+
+- One **level descriptor** per level: map and collision addresses (attic), size, start, camera
+  limits, music, and an object table (type, x, y, parameter) that `act_spawn` reads. Per-type
+  behaviour goes in the `act_t_*` tables, not in `if level = 2` branches.
+- Refer to levels by **stable IDs**, never by overlay slot or map cursor; save games keep
+  working when levels are added.
+- A level reports its result to the map/world code **once** (cleared, died, coins); the map owns
+  progress, unlocks and the save.
+- Give actors a **type and a separate animation frame** (`act_anim`): smb3 changed an enemy's art
+  id to change its behaviour, which tied the two together.
+- Keep level art, collision, objects and level-only code in an overlay or attic (`overlay.asm`)
+  and the engine resident.
 
 ## Known working code elsewhere (not ported, use as reference)
 

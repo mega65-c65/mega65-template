@@ -3,12 +3,17 @@
 ;   joy = held, joy_new = pressed since the last call (lib/zp.asm), key_extra/key_new
 ;   for non-joystick keys. dbg_joy is OR'd in (the xemu_run.py test harness can poke it).
 ;   cursor keys / W A S D move, SPACE or RETURN fires, RUN/STOP pauses
+;   key_extra / key_new bits: KEY_STOP, KEY_F1, KEY_F3, KEY_F5, KEY_F7
 ; joy bits (1 = pressed): 0 up, 1 down, 2 left, 3 right, 4 fire
 ; The sources are also kept apart, for two-player games: joy_port1, joy_port2, joy_keys
 ; (held, same bits; dbg_joy goes into joy_keys).
 ;
 ; On the C64-compatible matrix the MEGA65's cursor-left/up keys arrive as
 ; SHIFT + cursor-right/down, so shift decides the direction.
+;
+; A joystick in port 1 shares the keyboard's row lines ($DC01): while it is pushed, every
+; column scan sees its bits as pressed keys. The rows it holds are masked out of the
+; keyboard scan (joy_key_mask), so it doesn't type phantom keys (from mega65-smb3).
 ;=======================================================================================
 JOY_UP          = $01
 JOY_DOWN        = $02
@@ -17,6 +22,10 @@ JOY_RIGHT       = $08
 JOY_FIRE        = $10
 
 KEY_STOP        = $02
+KEY_F1          = $04
+KEY_F5          = $08
+KEY_F3          = $10
+KEY_F7          = $20
 
 read_input:
         lda joy
@@ -32,15 +41,36 @@ read_input:
         eor #$ff
         and #$1f
         sta joy_port1
+        eor #$ff
+        sta joy_key_mask                ; port 1's held rows aren't keys
         lda #0
         sta tmp0                        ; keyboard bits
         ; ---- keyboard ----
         lda #0
         sta key_extra
-        lda #%11111110                  ; column 0: CRSR right (bit2), CRSR down (bit7), RETURN (bit1)
-        jsr l_scan
+        lda #%11111110                  ; column 0: RETURN (bit1), CRSR right (2), F7 (3),
+        jsr l_scan                      ; F1 (4), F3 (5), F5 (6), CRSR down (7)
         sta tmp1
-        lda #%10111111                  ; column 6: right shift (bit4)
+        and #$10
+        beq +
+        lda #KEY_F1
+        tsb key_extra
++       lda tmp1
+        and #$20
+        beq +
+        lda #KEY_F3
+        tsb key_extra
++       lda tmp1
+        and #$40
+        beq +
+        lda #KEY_F5
+        tsb key_extra
++       lda tmp1
+        and #$08
+        beq +
+        lda #KEY_F7
+        tsb key_extra
++       lda #%10111111                  ; column 6: right shift (bit4)
         jsr l_scan
         and #$10
         sta tmp2
@@ -134,8 +164,10 @@ l_scan:
         bne -
         lda CIA1_PRB
         eor #$ff
+        and joy_key_mask
         rts
 
+joy_key_mask:   .byte $ff
 joy_port1:      .byte 0
 joy_port2:      .byte 0
 joy_keys:       .byte 0
