@@ -1,7 +1,7 @@
 ;=======================================================================================
 ; private/examples/megademo.asm - "FORTY MEGAHERTZ" by NIBBLE SWAP
 ;
-;   An old-school demo in one PRG, built from the template's library. No music (hum).
+;   An old-school demo built from the template's library. No music (hum along).
 ;   Each part fades in, runs, fades out; fire / SPACE skips to the next. It loops.
 ;
 ;   0 intro    big chunky logo (draw_fill blocks), rainbow palette cycle, a parallax
@@ -14,16 +14,25 @@
 ;              palette rotation; 8 hardware sprites (letters scaled from the ROM font)
 ;              bouncing over it
 ;   3 vectors  a cube and an octahedron rotated with the hardware multiplier, perspective
-;              from a table, vertex bobs sized by depth, inside a 3D starfield
+;              from a table, vertex bobs sized by depth, inside a 3D starfield; its own
+;              pointer-stepping line routine keeps it at 50 fps
 ;   4 rrb      24 shaded bobs drawn by the VIC-IV itself (raster rewrite buffer), 5 colour
 ;              sets from one picture (rrb_shift_add), over a palette-cycled character
 ;              background with ROM-font text rows
 ;   5 hires    640x400, 16 colours (NCM): a moire sunburst drawn line by line with
 ;              draw640, spun by palette cycling
-;   6 end      80x50 text: credits and greetings rolling up
+;   6 desktop  lib/gui on the same screen, driving itself: a script feeds gui_update one
+;              event a frame (pointer glides, clicks, typing, a window drag, menus, skins,
+;              a toast, minimize, close)
+;   7 end      80x50 text: credits and greetings rolling up
 ;
-;   Build (scratch): 64tass -C -I src private/examples/megademo.asm, or copy it over
-;   src/main.asm and run build.bat. Test defines: -D DM_FIRST=n (start at part n),
+;   Too big for bank 0 in one piece, so it uses lib/overlay.asm: the resident part (the
+;   part framework and the libraries both halves share) at $2001-$43FF, and two overlays
+;   that take turns in $4400-$CFFF: OVL0 = parts 0-5 and 7, OVL1 = the desktop (lib/gui).
+;   ovl_boot_load puts both into attic at boot; switching is one DMA.
+;
+;   Build: copy over src/main.asm and set OVERLAYS=0 1 in build.bat (the disk then holds
+;   the program, OVL0 and OVL1). Test defines: -D DM_FIRST=n (start at part n),
 ;   -D DM_ONE=1 (stay on that part). dm_part = the part showing, dm_t = its frame count.
 ;=======================================================================================
         .cpu "45gs02"
@@ -41,6 +50,8 @@ sptr:           .word ?                 ; string pointer
 p_x:            .word ?                 ; plasma table pointers
 p_d:            .word ?
 p_e:            .word ?
+scp:            .word ?                 ; the desktop's script
+sc_str:         .word ?                 ; the string it is typing
 zp_end:
         .endv
         .cerror zp_end > $90, "base page variables overflow into KERNAL space"
@@ -50,8 +61,16 @@ DM_FIRST        = 0
 DM_ONE          = 0
         .endweak
 
-F640_ROWS       = 50                    ; the hi-res part: 640x400, 16 colours
+OVL_COUNT       = 2
+OVL_BASE        = $4400
+OVL_FX          = 0                     ; parts 0-5 and 7
+OVL_GUI         = 1                     ; the desktop
+F640_ROWS       = 50                    ; 640x400, 16 colours (moire and desktop)
 F640_NCM        = 1
+MOUSE_MAX_X     = 639
+MOUSE_MAX_Y     = 399
+GUI_BACK        = $8400000              ; the desktop draws off-screen, then copies (no flicker)
+SCREEN_C        = $1800                 ; video_fcm's picture screen: out of the window
 RRB_SLOTS       = 10                    ; 40 + 10 * 3 = 70 cells a row
 FTEXT_FONT      = c64font
 FADE_STEP       = 8
@@ -60,17 +79,33 @@ BALLS           = $44000                ; RRB bob characters: 5 colour sets of $
 BALL_SET_CHARS  = $c00 / 64
 BGCH            = $47c00                ; 2 background characters for the RRB part
 
-        * = $2001
-        .word (+), 2026
+        * = $1fff
+        .dsection res
+        .cerror * > OVL_BASE, "the resident part runs into the overlay window"
+        * = $100000
+        .dsection ovl0
+        * = $110000
+        .dsection ovl1
+
+;=======================================================================================
+; the resident part
+;=======================================================================================
+        .section res
+        .word $2001
+        .word (+), 2026                 ; BASIC stub: BANK 0 : SYS 8210
         .byte $fe, $02, $30, ':', $9e
         .text "8210"
         .byte 0
 +       .word 0
-        * = $2012
+        .fill $2012 - *
 
 entry:
         cld
-        #TAKEOVER
+        jsr dma_init
+        jsr ovl_boot_load               ; both overlays into attic (KERNAL, before the takeover)
+        bcc +
+        rts                             ; a file missing: back to BASIC
++       #TAKEOVER
         lda #<demo_irq
         sta irq_hook
         lda #>demo_irq
@@ -80,6 +115,7 @@ entry:
         jsr irq_install
         cli
         jsr dma_init
+        jsr ovl_init
         ; the C64 upper-case font from the ROM image to bank 0 (fcm_text, big letters)
         lda #<$29000
         sta ptr1
@@ -108,6 +144,11 @@ entry:
         lda #DM_FIRST
         sta dm_part
 dm_loop:
+        lda #0                          ; (the IRQ hook may not call into a swapped overlay)
+        sta irq_mode
+        ldx dm_part
+        lda dm_ovl,x
+        jsr ovl_load
         lda dm_part
         asl
         tax
@@ -122,8 +163,9 @@ dm_loop:
         .endif
         bra dm_loop
 
-dm_parts:       .word part_intro, part_main, part_plasma, part_vector, part_rrb, part_hires, part_end
-DM_NPARTS       = (* - dm_parts) / 2
+dm_parts:       .word part_intro, part_main, part_plasma, part_vector, part_rrb, part_hires, part_gui, part_end
+dm_ovl:         .byte OVL_FX, OVL_FX, OVL_FX, OVL_FX, OVL_FX, OVL_FX, OVL_GUI, OVL_FX
+DM_NPARTS       = (* - dm_ovl)
 
 dm_part:        .byte 0
 irq_mode:       .byte 0                 ; 0 nothing, 1 fcm_irq, 2 rrb_irq
@@ -294,6 +336,54 @@ mpal_load:
         bne -
         rts
 
+
+        .include "lib/system.asm"
+        .include "lib/dma.asm"
+        .include "lib/loader.asm"
+        .include "lib/overlay.asm"
+        .include "lib/math.asm"
+        .include "lib/input.asm"
+        .include "lib/palette.asm"
+        .include "lib/hwsprite.asm"
+        .include "lib/fcm640.asm"
+        .include "lib/draw640.asm"
+        .include "lib/font8.asm"
+
+;=======================================================================================
+; resident tables
+;=======================================================================================
+rb_r:           .for i in range(256)    ; a smooth rainbow
+                .byte round(127.5 + 127.5 * sin(i * pi / 128))
+                .next
+rb_g:           .for i in range(256)
+                .byte round(127.5 + 127.5 * sin(i * pi / 128 + 2.0944))
+                .next
+rb_b:           .for i in range(256)
+                .byte round(127.5 + 127.5 * sin(i * pi / 128 + 4.1888))
+                .next
+c64_r:          .for i in range(16)
+                .byte FCM_PALETTE[i][0]
+                .next
+c64_g:          .for i in range(16)
+                .byte FCM_PALETTE[i][1]
+                .next
+c64_b:          .for i in range(16)
+                .byte FCM_PALETTE[i][2]
+                .next
+c64font:        .fill 512
+mpal:
+mpal_r:         .fill 256
+mpal_g:         .fill 256
+mpal_b:         .fill 256
+res_end:
+        .send res
+
+;=======================================================================================
+; OVL0: the effects (parts 0-5 and 7)
+;=======================================================================================
+        .section ovl0
+        .word 0                         ; the two bytes a LOAD skips
+        .logical OVL_BASE
 ;=======================================================================================
 ; text and pixel helpers for the 320x200 Full Colour screens
 ;=======================================================================================
@@ -2451,8 +2541,8 @@ sc_text:        .fill 20, 32
         .text "BY COLUMN, 320 SINE OFFSETS A FRAME, AND THE CPU IS STILL YAWNING...   "
         .text "THE STARS PASS BEHIND THE LOGO BECAUSE WE PEEK BEFORE WE POKE...   "
         .text "THE BACKGROUND COMES BACK FROM ATTIC RAM WITH ONE DMA JOB A FRAME...   "
-        .text "STAY TUNED FOR PLASMA, VECTORS, RRB BOBS AND A HI-RES SCREEN THE BREADBIN "
-        .text "COULD ONLY DREAM OF...   NO MUSIC THIS TIME, SO HUM ALONG...   "
+        .text "STAY TUNED FOR PLASMA, VECTORS, RRB BOBS, A HI-RES SCREEN THE BREADBIN "
+        .text "COULD ONLY DREAM OF, AND A DESKTOP THAT DRIVES ITSELF...   NO MUSIC THIS TIME, SO HUM ALONG...   "
         .text "PRESS FIRE IF YOU ARE BORED, WE WON'T TELL ANYONE...   "
 SC_LEN          = * - sc_text
         .fill 24, 32
@@ -2479,6 +2569,7 @@ end_text:
         .text "      vectors ... 16-bit rotation on the hardware multiplier, 100 3D stars", 13
         .text "      bobs ...... 24 objects drawn by the VIC-IV's raster rewrite buffer", 13
         .text "      hi-res .... 640x400 nibble colour mode, a moire spun by the palette", 13
+        .text "      desktop ... lib/gui at 640x400, driven by a script, swapped in as an overlay", 13
         .text "      this ...... 80 x 50 text, scrolled by DMA", 13
         .text 13, 13
         .text "                    greetings fly out to:", 13
@@ -2495,23 +2586,12 @@ end_text:
         .text 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13
         .byte 0
 
-;=======================================================================================
-; the library
-;=======================================================================================
-        .include "lib/system.asm"
-        .include "lib/dma.asm"
-        .include "lib/math.asm"
-        .include "lib/input.asm"
+
         .include "lib/video_fcm.asm"
-        .include "lib/palette.asm"
         .include "lib/draw.asm"
         .include "lib/fcm_text.asm"
         .include "lib/fcm_cache.asm"
-        .include "lib/hwsprite.asm"
         .include "lib/rrb.asm"
-        .include "lib/fcm640.asm"
-        .include "lib/draw640.asm"
-        .include "lib/font8.asm"
         .include "lib/text.asm"
 
 ;=======================================================================================
@@ -2537,15 +2617,6 @@ xs_hi:          .for i in range(256)
                 .next
 ys_tab:         .for i in range(256)
                 .byte round(92 + 82 * sin(i * pi / 128))
-                .next
-rb_r:           .for i in range(256)    ; a smooth rainbow
-                .byte round(127.5 + 127.5 * sin(i * pi / 128))
-                .next
-rb_g:           .for i in range(256)
-                .byte round(127.5 + 127.5 * sin(i * pi / 128 + 2.0944))
-                .next
-rb_b:           .for i in range(256)
-                .byte round(127.5 + 127.5 * sin(i * pi / 128 + 4.1888))
                 .next
 ; perspective f = 256 * 300 / (z + 128 + 200), z + 128 = 0..255
 persp_lo:       .for i in range(256)
@@ -2610,15 +2681,6 @@ bar_b:          .for k in range(6)
 ; the scroller's colours 16-23: gold to white to orange
 metal:          .byte 255,200,60, 255,230,120, 255,255,220, 255,255,255
                 .byte 255,220,100, 240,160,40, 200,110,20, 150,70,10
-c64_r:          .for i in range(16)
-                .byte FCM_PALETTE[i][0]
-                .next
-c64_g:          .for i in range(16)
-                .byte FCM_PALETTE[i][1]
-                .next
-c64_b:          .for i in range(16)
-                .byte FCM_PALETTE[i][2]
-                .next
 ; the bob: a 16x16 sphere lit from the top left, entries 48 + 0..15
 SHADE   .function x, y
 s       := 15 - floor(sqrt((x - 5.0) ** 2 + (y - 5.0) ** 2) * 1.25)
@@ -2659,14 +2721,6 @@ bgramp_b:       .for i in range(16)
                 .byte round(60 + 120 * (0.5 + 0.5 * sin(i * pi / 8)))
                 .next
 
-;=======================================================================================
-; variables and buffers
-;=======================================================================================
-c64font:        .fill 512
-mpal:
-mpal_r:         .fill 256
-mpal_g:         .fill 256
-mpal_b:         .fill 256
 s2x_lo:         .fill NS2
 s2x_hi:         .fill NS2
 s2y:            .fill NS2
@@ -2677,5 +2731,668 @@ s3y:            .fill NS3
 s3z:            .fill NS3
         .align 64
 spr_shapes:     .fill 8 * 64
-prg_end:
-        .cerror prg_end > SCREEN_C, "the program runs into video_fcm's picture screen"
+ovl0_end:
+        .cerror * > OVL_END, "overlay 0 is too big"
+        .endlogical
+        .send ovl0
+
+;=======================================================================================
+; OVL1: the self-driving desktop
+;=======================================================================================
+        .section ovl1
+        .word 0
+        .logical OVL_BASE
+;=======================================================================================
+; PART 6: a desktop that drives itself (lib/gui on the 640x400 16-colour screen). A small
+; script feeds gui_update one event a frame through its test hook (gui_dbg_ev): the
+; pointer glides, clicks, types, drags a window, picks menu items, changes skins.
+;=======================================================================================
+W1      = 1                             ; the main window
+W1X     = 40
+W1Y     = 40
+W1W     = 360
+W1H     = 236
+G_NAMEL = 1
+G_NAME  = 2
+G_HELLO = 3
+G_VIEW  = 4
+G_STAT  = 5
+W2      = 2                             ; greetings
+W2X     = 404
+W2Y     = 70
+W2W     = 220
+W2H     = 190
+G_LIST  = 6
+G_PICK  = 7
+M_DEMO  = 1                             ; menu ids
+M_CLASSIC = 11
+M_PIN   = 12
+M_DARK  = 13
+M_TOAST = 14
+M_GREET = 15
+CX      = 4                             ; GUI_CLIENT_X / Y
+CY      = 15
+
+part_gui:
+        lda #16
+        sta pal_count
+        lda #<4000
+        ldx #>4000
+        jsr part_begin
+        jsr f640_init
+        lda #GC_BLACK
+        sta f640_fill
+        lda #0
+        jsr f640_clear
+        jsr gui_init                    ; (writes palette entries 0-15)
+        jsr pal_capture
+        lda #0
+        jsr pal_set_level
+        lda #1
+        sta gui_menubar
+        jsr gui_menu_clear
+        ldx #0
+-       lda mnu_id,x
+        sta gp_gid
+        lda mnu_par,x
+        sta gp_win
+        lda mnu_lo,x
+        sta gp_text
+        lda mnu_hi,x
+        sta gp_text+1
+        phx
+        jsr gui_menu_add
+        plx
+        inx
+        cpx #MNU_N
+        bne -
+        jsr open_w1
+        jsr gui_redraw
+        lda #<script
+        sta scp
+        lda #>script
+        sta scp+1
+        lda #<320
+        sta sx
+        lda #>320
+        sta sx+1
+        lda #<330
+        sta sy
+        lda #>330
+        sta sy+1
+        lda #0
+        sta sc_mode
+        sta sc_held
+_f:     jsr script_step
+        jsr gui_update
+        bcc +
+        jsr gui_event
++       jsr wait_frame
+        jsr part_frame
+        bcc _f
+        lda #0
+        sta SPR_ENABLE
+        rts
+
+; palette entries 0-15 as the GUI set them -> mpal (so the part can fade)
+pal_capture:
+        ldx #15
+-       lda $d100,x
+        jsr gui_swap
+        sta mpal_r,x
+        lda $d200,x
+        jsr gui_swap
+        sta mpal_g,x
+        lda $d300,x
+        jsr gui_swap
+        sta mpal_b,x
+        dex
+        bpl -
+        rts
+
+open_w1:
+        #GUI_WIN W1, W1X, W1Y, W1W, W1H, GWF_CLOSE | GWF_MOVABLE, s_w1
+        #GUI_GAD W1, G_NAMEL, GK_LABEL, 8, 6, 88, 12, 0, 0, s_name
+        #GUI_GAD W1, G_NAME, GK_TEXT, 100, 4, 160, 12, 0, 20, 0
+        #GUI_GAD W1, G_HELLO, GK_BUTTON, 270, 2, 72, 16, GGF_DEFAULT, 0, s_hello
+        #GUI_GAD W1, G_VIEW, GK_VIEW, 8, 24, 334, 160, 0, 0, 0
+        #GUI_GAD W1, G_STAT, GK_LABEL, 8, 190, 334, 10, 0, 0, s_stat
+        ldx #0
+-       lda vw_lo,x
+        sta txt_ptr
+        lda vw_hi,x
+        sta txt_ptr+1
+        phx
+        lda #W1
+        ldx #G_VIEW
+        jsr gui_view_append
+        plx
+        inx
+        cpx #VW_N
+        bne -
+        lda #W1
+        jmp gui_win_show
+
+open_w2:
+        #GUI_WIN W2, W2X, W2Y, W2W, W2H, GWF_CLOSE | GWF_MOVABLE | GWF_MIN, s_w2
+        #GUI_GAD W2, G_LIST, GK_LIST, 8, 4, 200, 140, 0, 0, 0
+        #GUI_GAD W2, G_PICK, GK_LABEL, 8, 152, 200, 10, 0, 0, s_pick0
+        ldx #0
+-       stx gp_x
+        lda #0
+        sta gp_x+1
+        lda gr_lo,x
+        sta txt_ptr
+        lda gr_hi,x
+        sta txt_ptr+1
+        lda #W2
+        sta gp_win
+        lda #G_LIST
+        sta gp_gid
+        phx
+        jsr gui_list_row
+        plx
+        inx
+        cpx #GR_N
+        bne -
+        lda #W2
+        sta gp_win
+        lda #G_LIST
+        sta gp_gid
+        lda #GR_N
+        sta gp_w
+        lda #0
+        sta gp_w+1
+        jsr gui_list_total
+        lda #W2
+        jmp gui_win_show
+
+; what the program does with the events the script causes
+gui_event:
+        lda ge_type
+        cmp #GE_CLICK
+        bne _sel
+        lda ge_gid
+        cmp #G_HELLO
+        bne _out
+        lda #W1                         ; "Hello, NAME! ..." into the view
+        ldx #G_NAME
+        jsr gui_get_text
+        sta ptr1
+        stx ptr1+1
+        ldx #0
+-       lda s_hi_a,x
+        beq +
+        sta ev_buf,x
+        inx
+        bra -
++       ldy #0
+-       lda (ptr1),y
+        beq +
+        sta ev_buf,x
+        inx
+        iny
+        cpy #20
+        bne -
++       ldy #0
+-       lda s_hi_b,y
+        sta ev_buf,x
+        beq +
+        inx
+        iny
+        bra -
++       lda #<ev_buf
+        sta txt_ptr
+        lda #>ev_buf
+        sta txt_ptr+1
+        lda #W1
+        ldx #G_VIEW
+        jmp gui_view_append
+_sel:   cmp #GE_SELECT
+        bne _menu
+        lda ge_gid
+        cmp #G_LIST
+        bne _out
+        lda ge_val                      ; "Greets to NAME"
+        and #$7f
+        cmp #GR_N
+        bcs _out
+        tay
+        lda gr_lo,y
+        sta ptr1
+        lda gr_hi,y
+        sta ptr1+1
+        ldx #0
+-       lda s_greets,x
+        beq +
+        sta ev_buf,x
+        inx
+        bra -
++       ldy #0
+-       lda (ptr1),y
+        sta ev_buf,x
+        beq +
+        inx
+        iny
+        bra -
++       lda #W2
+        sta gp_win
+        lda #G_PICK
+        sta gp_gid
+        lda #<ev_buf
+        sta gp_text
+        lda #>ev_buf
+        sta gp_text+1
+        jmp gui_set_text
+_out:   rts
+_menu:  cmp #GE_MENU
+        bne _close
+        lda ge_val
+        cmp #M_TOAST
+        bne +
+        lda #<s_toast
+        sta txt_ptr
+        lda #>s_toast
+        sta txt_ptr+1
+        lda #4
+        ldx #$ff
+        jmp gui_toast
++       cmp #M_GREET
+        bne +
+        jmp open_w2
++       sec                             ; a skin: 11-13 -> 0-2
+        sbc #M_CLASSIC
+        cmp #3
+        bcs _out
+        jsr gui_set_skin
+        jmp pal_capture
+_close: cmp #GE_CLOSE
+        bne _out
+        lda ge_win
+        jmp gui_win_close
+
+;---------------------------------------------------------------------------------------
+; the script engine: one event a frame
+;---------------------------------------------------------------------------------------
+SC_END  = 0
+SC_MOVE = 1
+SC_DOWN = 2
+SC_UP   = 3
+SC_WAIT = 5
+SC_TYPE = 6
+SC_CALL = 7
+S_MOVE  .macro x, y
+        .byte SC_MOVE
+        .word \x, \y
+        .endm
+S_CLICK .macro
+        .byte SC_DOWN, SC_UP
+        .endm
+S_WAIT  .macro n
+        .byte SC_WAIT, \n
+        .endm
+S_TYPE  .macro s
+        .byte SC_TYPE
+        .word \s
+        .endm
+S_CALL  .macro r
+        .byte SC_CALL
+        .word \r
+        .endm
+
+script_step:
+        lda sc_mode
+        cmp #1
+        beq _glide
+        cmp #2
+        beq _wait
+        cmp #3
+        bne _fetch
+        jmp _type
+_fetch: ldy #0
+        lda (scp),y
+        bne +
+        lda #1                          ; the end: fade out
+        sta pf_out
+        jmp _idle
++       cmp #SC_MOVE
+        bne _down
+        iny
+        lda (scp),y
+        sta tx
+        iny
+        lda (scp),y
+        sta tx+1
+        iny
+        lda (scp),y
+        sta ty
+        iny
+        lda (scp),y
+        sta ty+1
+        lda #5
+        jsr sc_skip
+        lda #1
+        sta sc_mode
+        bra _glide
+_down:  cmp #SC_DOWN
+        bne _up
+        lda #1
+        sta sc_held
+        jsr sc_skip1
+        lda #EV_DOWN
+        jmp sc_emit
+_up:    cmp #SC_UP
+        bne _wt
+        lda #0
+        sta sc_held
+        jsr sc_skip1
+        lda #EV_UP
+        jmp sc_emit
+_wt:    cmp #SC_WAIT
+        bne _ty
+        iny
+        lda (scp),y
+        sta sc_wait
+        lda #2
+        jsr sc_skip
+        lda #2
+        sta sc_mode
+        jmp _idle
+_ty:    cmp #SC_TYPE
+        bne _call
+        iny
+        lda (scp),y
+        sta sc_str
+        iny
+        lda (scp),y
+        sta sc_str+1
+        lda #3
+        jsr sc_skip
+        lda #3
+        sta sc_mode
+        lda #0
+        sta sc_tc
+        jmp _idle
+_call:  iny
+        lda (scp),y
+        sta _jsr+1
+        iny
+        lda (scp),y
+        sta _jsr+2
+        lda #3
+        jsr sc_skip
+_jsr:   jsr $ffff
+        jmp _idle
+_glide: ldx #0
+        jsr sc_approach
+        ldx #2
+        jsr sc_approach
+        lda sx                          ; there?
+        cmp tx
+        bne +
+        lda sx+1
+        cmp tx+1
+        bne +
+        lda sy
+        cmp ty
+        bne +
+        lda sy+1
+        cmp ty+1
+        bne +
+        lda #0
+        sta sc_mode
++       lda sc_held
+        beq _idle
+        lda #EV_MOVE
+        jmp sc_emit
+_wait:  dec sc_wait
+        bne _idle
+        lda #0
+        sta sc_mode
+_idle:  lda #EV_NONE
+        jmp sc_emit
+_type:  inc sc_tc                       ; a key every 6 frames
+        lda sc_tc
+        cmp #6
+        bcc _idle
+        lda #0
+        sta sc_tc
+        ldy #0
+        lda (sc_str),y
+        bne +
+        sta sc_mode
+        bra _idle
++       pha
+        lda #0
+        sta dbg_klen
+        sta dbg_kpos
+        pla
+        sta dbg_keys
+        lda #1
+        sta dbg_klen
+        inw sc_str
+        lda #EV_KEY
+        jmp sc_emit
+
+sc_skip1:
+        lda #1
+sc_skip:
+        clc
+        adc scp
+        sta scp
+        bcc +
+        inc scp+1
++       rts
+
+; A = event type at the pointer (sx, sy): the frame's only event for gui_update
+sc_emit:
+        pha
+        lda #0
+        sta gui_dbg_evn
+        sta gui_dbg_evp
+        pla
+        sta gui_dbg_ev
+        lda sx
+        sta gui_dbg_ev+1
+        lda sx+1
+        sta gui_dbg_ev+2
+        lda sy
+        sta gui_dbg_ev+3
+        lda sy+1
+        sta gui_dbg_ev+4
+        lda #1
+        sta gui_dbg_evn
+        rts
+
+; X = 0 (x) or 2 (y): an eighth of the way to the target, at least a pixel
+sc_approach:
+        sec
+        lda tx,x
+        sbc sx,x
+        sta sc_d
+        lda tx+1,x
+        sbc sx+1,x
+        sta sc_d+1
+        ora sc_d
+        beq _r
+        lda sc_d+1
+        sta sc_s+1
+        lda sc_d
+        sta sc_s
+        ldy #3
+-       lda sc_s+1
+        cmp #$80
+        ror sc_s+1
+        ror sc_s
+        dey
+        bne -
+        lda sc_s
+        ora sc_s+1
+        beq _one
+        lda sc_s+1                      ; -1 after the shifts: also just a pixel
+        and sc_s
+        cmp #$ff
+        bne _add
+_one:   lda #1
+        sta sc_s
+        lda #0
+        sta sc_s+1
+        bit sc_d+1
+        bpl _add
+        lda #$ff
+        sta sc_s
+        sta sc_s+1
+_add:   clc
+        lda sx,x
+        adc sc_s
+        sta sx,x
+        lda sx+1,x
+        adc sc_s+1
+        sta sx+1,x
+_r:     rts
+
+sx:             .word 0
+sy:             .word 0
+tx:             .word 0
+ty:             .word 0
+sc_d:           .word 0
+sc_s:           .word 0
+sc_mode:        .byte 0                 ; 0 next command, 1 gliding, 2 waiting, 3 typing
+sc_held:        .byte 0
+sc_wait:        .byte 0
+sc_tc:          .byte 0
+ev_buf:         .fill 64
+
+; the story
+W1TX    = W1X + 120                     ; a grip on W1's title bar
+W1TY    = W1Y + 7
+DRAGX   = 120                           ; W1 dragged by this much
+DRAGY   = 90
+MENU_X  = 28                            ; "Demo" on the bar
+ITEM_X  = 60
+ITEM_Y  .function r
+        .endf 18 + 10 * r
+script:
+        #S_WAIT 50
+        #S_MOVE W1X + CX + 140, W1Y + CY + 10   ; the name box
+        #S_CLICK
+        #S_WAIT 15
+        #S_TYPE s_typed
+        #S_WAIT 25
+        #S_MOVE W1X + CX + 306, W1Y + CY + 10   ; Hello
+        #S_WAIT 10
+        #S_CLICK
+        #S_WAIT 60
+        #S_MOVE MENU_X, 5                       ; Demo > Greetings
+        #S_CLICK
+        #S_WAIT 30
+        #S_MOVE ITEM_X, ITEM_Y(5)
+        #S_WAIT 15
+        #S_CLICK
+        #S_WAIT 40
+        #S_MOVE W2X + CX + 60, W2Y + CY + 4 + 3 + 9 * 3   ; a row of the list
+        #S_WAIT 10
+        #S_CLICK
+        #S_WAIT 40
+        #S_MOVE W2X + CX + 60, W2Y + CY + 4 + 3 + 9 * 6
+        #S_WAIT 10
+        #S_CLICK
+        #S_WAIT 50
+        #S_MOVE W1TX, W1TY                      ; drag W1 by its title
+        #S_WAIT 10
+        .byte SC_DOWN
+        #S_MOVE W1TX + DRAGX, W1TY + DRAGY
+        #S_WAIT 10
+        .byte SC_UP
+        #S_WAIT 50
+        #S_MOVE MENU_X, 5                       ; Demo > Dark
+        #S_CLICK
+        #S_WAIT 30
+        #S_MOVE ITEM_X, ITEM_Y(2)
+        #S_WAIT 15
+        #S_CLICK
+        #S_WAIT 80
+        #S_MOVE MENU_X, 5                       ; Demo > Pinstripe
+        #S_CLICK
+        #S_WAIT 30
+        #S_MOVE ITEM_X, ITEM_Y(1)
+        #S_WAIT 15
+        #S_CLICK
+        #S_WAIT 80
+        #S_MOVE MENU_X, 5                       ; Demo > Toast
+        #S_CLICK
+        #S_WAIT 30
+        #S_MOVE ITEM_X, ITEM_Y(4)
+        #S_WAIT 15
+        #S_CLICK
+        #S_WAIT 100
+        #S_MOVE MENU_X, 5                       ; Demo > Classic
+        #S_CLICK
+        #S_WAIT 30
+        #S_MOVE ITEM_X, ITEM_Y(0)
+        #S_WAIT 15
+        #S_CLICK
+        #S_WAIT 60
+        #S_MOVE W2X + W2W - 28, W2Y + 7         ; minimize the greetings
+        #S_WAIT 15
+        #S_CLICK
+        #S_WAIT 60
+        #S_MOVE W1X + DRAGX + W1W - 10, W1Y + DRAGY + 7   ; close W1
+        #S_WAIT 20
+        #S_CLICK
+        #S_WAIT 100
+        .byte SC_END
+
+mnu_id:         .byte M_DEMO, M_CLASSIC, M_PIN, M_DARK, 99, M_TOAST, M_GREET
+mnu_par:        .byte 0, M_DEMO, M_DEMO, M_DEMO, M_DEMO, M_DEMO, M_DEMO
+mnu_lo:         .byte <s_m_demo, <s_m_cl, <s_m_pin, <s_m_dark, <s_m_sep, <s_m_toast, <s_m_greet
+mnu_hi:         .byte >s_m_demo, >s_m_cl, >s_m_pin, >s_m_dark, >s_m_sep, >s_m_toast, >s_m_greet
+MNU_N           = * - mnu_hi
+s_m_demo:       .null "Demo"
+s_m_cl:         .null "Classic skin"
+s_m_pin:        .null "Pinstripe skin"
+s_m_dark:       .null "Dark skin"
+s_m_sep:        .null "-"
+s_m_toast:      .null "Make toast"
+s_m_greet:      .null "Greetings..."
+s_w1:           .null "NIBBLE SWAP OS/65"
+s_w2:           .null "Greetings"
+s_name:         .null "Your name:"
+s_hello:        .null "Hello"
+s_stat:         .null "Nobody is holding the mouse: a script is."
+s_typed:        .null "Scener"
+s_hi_a:         .null "Hello, "
+s_hi_b:         .null "! Pull up a chair, it's 640x400 in here."
+s_greets:       .null "Greets to "
+s_pick0:        .null "Pick a group..."
+s_toast:        .null "Toast at 640x400, no hands!"
+vw0:            .null 5, "Welcome to NIBBLE SWAP OS/65", 6
+vw1:            .null "Windows, menus, lists, skins and toasts: lib/gui on 640x400 in 16 colours (nibble colour mode)."
+vw2:            .null "Every window here is drawn with ", 3, "draw640", 4, " into the same framebuffer as the moire before it."
+vw3:            .null 1, " the pointer is two hardware sprites"
+vw4:            .null 2, " this part was loaded from attic RAM as an ", 7, "overlay", 8
+vw_lo:          .byte <vw0, <vw1, <vw2, <vw3, <vw4
+vw_hi:          .byte >vw0, >vw1, >vw2, >vw3, >vw4
+VW_N            = * - vw_hi
+gr0:            .null "The Breadbin Brigade"
+gr1:            .null "Raster Interrupt Crew"
+gr2:            .null "DMA Dreamers"
+gr3:            .null "Attic Rats"
+gr4:            .null "Team Nybble"
+gr5:            .null "The Sideborder Society"
+gr6:            .null "Forty Meg Posse"
+gr7:            .null "Dead Cycles"
+gr8:            .null "you, the viewer"
+gr_lo:          .byte <gr0, <gr1, <gr2, <gr3, <gr4, <gr5, <gr6, <gr7, <gr8
+gr_hi:          .byte >gr0, >gr1, >gr2, >gr3, >gr4, >gr5, >gr6, >gr7, >gr8
+GR_N            = * - gr_hi
+
+        .include "lib/keyboard.asm"
+        .include "lib/mouse.asm"
+        .include "lib/gui/gui.asm"
+        .include "lib/gui/grid.asm"
+        .dsection bss                   ; the GUI's buffers (zeroed: attic is cleared at boot)
+ovl1_end:
+        .cerror * > OVL_END, "overlay 1 is too big"
+        .endlogical
+        .send ovl1
