@@ -1,0 +1,631 @@
+;=======================================================================================
+; lib/rrb.asm - RRB (raster rewrite buffer) software sprites: any number of objects drawn
+; by the VIC-IV itself over a 16-bit character screen, at any pixel position, double-
+; buffered. No framebuffer: each object costs a few screen and colour RAM bytes a row.
+;
+; Each screen row holds RRB_COLS background cells (FCM, NCM or plain text characters,
+; built once in a template) and then RRB_SLOTS overlay slots. A slot is a GOTOX cell
+; (move to pixel X, transparent background) and RRB_W characters drawn from there, over
+; the background. An empty slot is a GOTOX past the right edge and blank characters.
+;
+;   rrb_init         set the mode (H320, CHR16, full-colour chars >= $100), build the
+;                    template (background cells blank, every slot empty), copy it to both
+;                    buffers and show buffer 0. Hot registers go off. Characters < $100
+;                    are plain text from the charset at VIC4_CHARPTR (set it yourself).
+;   rrb_bg_set       X = column, Y = row, rrb_char = character, rrb_cflags / rrb_ccol =
+;                    its two colour RAM bytes: a background cell in the template (shown
+;                    from the next rrb_begin on)
+;   rrb_begin        start a frame: copy the template into the back buffer (2 DMA jobs),
+;                    all slots free
+;   rrb_put          one object row: rrb_row (0..RRB_ROWS-1, anything else is skipped),
+;                    rrb_x (word, 0-1023 pixels from the text start; values past 320 are
+;                    off screen), rrb_char (first of RRB_W consecutive characters),
+;                    rrb_cflags / rrb_ccol (colour RAM bytes of those characters, e.g. 0 / 0
+;                    for FCM, $08 / colour for NCM; $40 flips them horizontally).
+;                    Carry set if the row had no free slot (the object row isn't drawn).
+;   rrb_put_obj      a whole object at a pixel position, from rrb_make_shifts' characters:
+;                    rrb_x, rrb_y (signed word, pixels from the top: rows above or below
+;                    the screen are skipped), rrb_char = the first character of the set,
+;                    rrb_obj_h = the object's height in character rows, rrb_cflags/ccol
+;   rrb_make_shifts  FCM characters for rrb_put_obj: the object drawn at the 8 pixel
+;                    offsets within a character row. ptr0 = the source picture (28-bit,
+;                    RRB_W*8 pixels wide, rrb_obj_h*8 rows, one byte a pixel, 0 = see-
+;                    through), ptr1 = where the characters go (64-byte aligned, chip RAM):
+;                    8 * (rrb_obj_h + 1) * RRB_W * 64 bytes. rrb_shift_add is added to
+;                    every non-zero pixel (a palette offset for recoloured copies).
+;                    Character (shift s, row p, column c) = ptr1 / 64 + (s * (h+1) + p) *
+;                    RRB_W + c, which is what rrb_put_obj uses.
+;   rrb_flip         show the buffer just drawn at the next frame IRQ (doesn't wait); the
+;                    next rrb_begin must come after that IRQ (wait_frame)
+;   rrb_present      rrb_flip and wait for it
+;   rrb_irq          call once a frame from the frame IRQ hook (lib/system.asm): does a
+;                    requested flip (screen and colour RAM pointers)
+;
+; Uses ptr0, ptr1, ptr2, tmp0-tmp3, tmp6, tmp7 (and the DMA routines' tmp4/tmp5); leaves Z = 0.
+; Needs lib/dma.asm. The objects of one row overlap in slot order: later ones are on top.
+; Limits: the VIC-IV draws a row's characters in the time of one raster line, so keep
+; RRB_COLS + RRB_SLOTS * (RRB_W + 1) moderate (64 cells by default; the test disk's 76 work in
+; Xemu and in the mega65-emu emulator, not yet checked on hardware). Mid-frame rrb_put without double buffering would tear: always draw
+; into the back buffer between rrb_begin and rrb_flip.
+;=======================================================================================
+
+        .weak
+RRB_ROWS        = 25
+RRB_COLS        = 40                    ; background cells a row
+RRB_SLOTS       = 8                     ; overlay slots a row
+RRB_W           = 2                     ; characters per slot (2 = 16 pixels of FCM)
+RRB_SCR0        = $40000                ; screen RAM of buffers 0 and 1 (chip RAM)
+RRB_SCR1        = $41000
+RRB_COL0        = $1000                 ; their colour RAM offsets ($FF80000 + offset)
+RRB_COL1        = $2000
+RRB_TPL         = $42000                ; template: screen bytes ...
+RRB_TPL_COL     = $43000                ; ... and colour bytes (both chip RAM)
+RRB_BLANK_ADDR  = $43FC0                ; a 64-byte all-zero FCM character
+        .endweak
+
+RRB_CELLS       = RRB_COLS + RRB_SLOTS * (RRB_W + 1)
+RRB_ROW_BYTES   = RRB_CELLS * 2
+RRB_BUF_BYTES   = RRB_ROWS * RRB_ROW_BYTES
+RRB_SLOT_BYTES  = (RRB_W + 1) * 2
+RRB_BLANK       = RRB_BLANK_ADDR / 64
+RRB_OFFSCREEN   = 320 + 8                ; GOTOX of an empty slot
+        .cerror RRB_ROW_BYTES > 256, "RRB rows over 128 cells (rrb_init indexes a row with Z)"
+        .cerror RRB_SCR1 - RRB_SCR0 < RRB_BUF_BYTES || RRB_COL1 - RRB_COL0 < RRB_BUF_BYTES, "RRB buffers overlap"
+
+rrb_row:        .byte 0
+rrb_x:          .word 0
+rrb_y:          .word 0
+rrb_char:       .word 0
+rrb_cflags:     .byte 0
+rrb_ccol:       .byte 0
+rrb_obj_h:      .byte 2
+rrb_shift_add:  .byte 0
+rrb_back:       .byte 0                 ; buffer being drawn (0/1)
+l_rrb_req:      .byte 0                 ; 0 none, 1 show 0, 2 show 1
+l_rrb_used:     .fill RRB_ROWS
+l_rrb_rowlo:    .byte <(range(RRB_ROWS) * RRB_ROW_BYTES + RRB_COLS * 2)
+l_rrb_rowhi:    .byte >(range(RRB_ROWS) * RRB_ROW_BYTES + RRB_COLS * 2)
+l_rrb_slotoff:  .byte range(RRB_SLOTS) * RRB_SLOT_BYTES
+l_rrb_scr:      .dword RRB_SCR0, RRB_SCR1
+l_rrb_col:      .word RRB_COL0, RRB_COL1
+
+rrb_init:
+        lda #$47
+        sta VIC4_KEY
+        lda #$53
+        sta VIC4_KEY
+        lda #$80
+        trb VIC4_HOTREG                 ; hot registers off: the layout must stick
+        lda VIC3_CTRL                   ; H320, V200, no ATTR (keep 40 MHz)
+        and #%01010111
+        sta VIC3_CTRL
+        lda VIC4_CTRL                   ; CHR16 + FCLRHI (keep VFAST)
+        and #%01000000
+        ora #%00000101
+        sta VIC4_CTRL
+        lda #<RRB_ROW_BYTES
+        sta VIC4_LINESTEP
+        lda #>RRB_ROW_BYTES
+        sta VIC4_LINESTEP+1
+        lda #RRB_CELLS
+        sta VIC4_CHRCOUNT
+        lda #RRB_ROWS
+        sta VIC4_DISPROWS
+        lda #$50                        ; default text position / side border
+        sta VIC4_TEXTXPOS
+        sta VIC4_SDBDRWD
+        ; the blank character
+        lda #<RRB_BLANK_ADDR
+        sta tmp4
+        lda #>RRB_BLANK_ADDR
+        sta tmp4+1
+        lda #64
+        sta tmp5
+        lda #0
+        sta tmp5+1
+        ldx #0
+        ldy #`RRB_BLANK_ADDR
+        jsr dma_fill
+        ; the template, a row at a time: blank background cells, then empty slots
+        lda #<RRB_TPL
+        sta ptr0
+        lda #>RRB_TPL
+        sta ptr0+1
+        lda #`RRB_TPL
+        sta ptr0+2
+        lda #0
+        sta ptr0+3
+        sta ptr1+3
+        lda #<RRB_TPL_COL
+        sta ptr1
+        lda #>RRB_TPL_COL
+        sta ptr1+1
+        lda #`RRB_TPL_COL
+        sta ptr1+2
+        lda #RRB_ROWS
+        sta tmp0
+l_ri_row:
+        ldz #0
+        ldx #RRB_COLS
+l_ri_bg:
+        jsr l_rrb_blank_cell
+        dex
+        bne l_ri_bg
+        ldx #RRB_SLOTS
+l_ri_slot:
+        lda #<RRB_OFFSCREEN             ; GOTOX past the right edge, transparent
+        sta [ptr0],z
+        lda #$90
+        sta [ptr1],z
+        inz
+        lda #>RRB_OFFSCREEN
+        sta [ptr0],z
+        lda #0
+        sta [ptr1],z
+        inz
+        ldy #RRB_W
+-       jsr l_rrb_blank_cell
+        dey
+        bne -
+        dex
+        bne l_ri_slot
+        clc                             ; next row
+        lda ptr0
+        adc #<RRB_ROW_BYTES
+        sta ptr0
+        lda ptr0+1
+        adc #>RRB_ROW_BYTES
+        sta ptr0+1
+        clc
+        lda ptr1
+        adc #<RRB_ROW_BYTES
+        sta ptr1
+        lda ptr1+1
+        adc #>RRB_ROW_BYTES
+        sta ptr1+1
+        dec tmp0
+        bne l_ri_row
+        ldz #0
+        ; both buffers from the template; show 0, draw 1
+        lda #1
+        sta rrb_back
+        jsr rrb_begin
+        lda #0
+        sta rrb_back
+        jsr rrb_begin
+        lda #0
+        sta l_rrb_req
+        jsr l_rrb_show                  ; buffer 0 (A = 0)
+        lda #1
+        sta rrb_back
+        rts
+
+; one blank background cell at [ptr0],z / [ptr1],z; Z += 2
+l_rrb_blank_cell:
+        lda #<RRB_BLANK
+        sta [ptr0],z
+        lda #0
+        sta [ptr1],z
+        inz
+        lda #>RRB_BLANK
+        sta [ptr0],z
+        lda #0
+        sta [ptr1],z
+        inz
+        rts
+
+; X = column, Y = row: the template cell gets rrb_char / rrb_cflags / rrb_ccol
+rrb_bg_set:
+        txa                             ; offset = row * RRB_ROW_BYTES + column * 2
+        asl a
+        clc
+        adc l_rrb_tpl_lo,y
+        sta ptr0
+        sta ptr1
+        lda l_rrb_tpl_hi,y
+        adc #0
+        sta tmp0
+        clc
+        adc #>RRB_TPL
+        sta ptr0+1
+        lda #`RRB_TPL
+        adc #0
+        sta ptr0+2
+        lda tmp0
+        clc
+        adc #>RRB_TPL_COL
+        sta ptr1+1
+        lda #`RRB_TPL_COL
+        adc #0
+        sta ptr1+2
+        lda #0
+        sta ptr0+3
+        sta ptr1+3
+        ldz #0
+        lda rrb_char
+        sta [ptr0],z
+        lda rrb_cflags
+        sta [ptr1],z
+        inz
+        lda rrb_char+1
+        sta [ptr0],z
+        lda rrb_ccol
+        sta [ptr1],z
+        ldz #0
+        rts
+        .cerror (RRB_TPL & $ff) != 0 || (RRB_TPL_COL & $ff) != 0, "RRB templates must be page aligned"
+l_rrb_tpl_lo:   .byte <(range(RRB_ROWS) * RRB_ROW_BYTES)
+l_rrb_tpl_hi:   .byte >(range(RRB_ROWS) * RRB_ROW_BYTES)
+
+rrb_begin:
+        lda #<RRB_TPL
+        sta ptr1
+        lda #>RRB_TPL
+        sta ptr1+1
+        lda #`RRB_TPL
+        sta ptr1+2
+        lda #0
+        sta ptr1+3
+        lda rrb_back
+        asl a
+        asl a
+        tax
+        lda l_rrb_scr,x
+        sta ptr2
+        lda l_rrb_scr+1,x
+        sta ptr2+1
+        lda l_rrb_scr+2,x
+        sta ptr2+2
+        lda l_rrb_scr+3,x
+        sta ptr2+3
+        lda #<RRB_BUF_BYTES
+        sta tmp5
+        lda #>RRB_BUF_BYTES
+        sta tmp5+1
+        jsr dma_copy_far
+        lda #<RRB_TPL_COL
+        sta ptr1
+        lda #>RRB_TPL_COL
+        sta ptr1+1
+        lda #`RRB_TPL_COL
+        sta ptr1+2
+        lda #0
+        sta ptr1+3
+        lda rrb_back
+        asl a
+        tax
+        lda l_rrb_col,x
+        sta ptr2
+        lda l_rrb_col+1,x
+        sta ptr2+1
+        lda #$f8                        ; colour RAM: $FF80000 + offset
+        sta ptr2+2
+        lda #$0f
+        sta ptr2+3
+        lda #<RRB_BUF_BYTES
+        sta tmp5
+        lda #>RRB_BUF_BYTES
+        sta tmp5+1
+        jsr dma_copy_far
+        lda #0
+        ldx #RRB_ROWS - 1
+-       sta l_rrb_used,x
+        dex
+        bpl -
+        rts
+
+rrb_put:
+        ldx rrb_row
+        cpx #RRB_ROWS
+        bcs l_rp_skip                   ; off the screen: nothing to do (carry clear)
+        ldy l_rrb_used,x
+        cpy #RRB_SLOTS
+        bcs l_rp_full
+        inc l_rrb_used,x
+        ; offset in the buffer = row start + background + slot
+        clc
+        lda l_rrb_rowlo,x
+        adc l_rrb_slotoff,y
+        sta tmp6
+        lda l_rrb_rowhi,x
+        adc #0
+        sta tmp6+1
+        lda rrb_back
+        asl a
+        asl a
+        tax
+        clc
+        lda l_rrb_scr,x
+        adc tmp6
+        sta ptr0
+        lda l_rrb_scr+1,x
+        adc tmp6+1
+        sta ptr0+1
+        lda l_rrb_scr+2,x
+        adc #0
+        sta ptr0+2
+        lda l_rrb_scr+3,x
+        adc #0
+        sta ptr0+3
+        lda rrb_back
+        asl a
+        tax
+        clc
+        lda l_rrb_col,x
+        adc tmp6
+        sta ptr1
+        lda l_rrb_col+1,x
+        adc tmp6+1
+        sta ptr1+1
+        lda #$f8
+        adc #0
+        sta ptr1+2
+        lda #$0f
+        sta ptr1+3
+        ldz #0
+        lda rrb_x                       ; GOTOX x, transparent background
+        sta [ptr0],z
+        lda #$90
+        sta [ptr1],z
+        inz
+        lda rrb_x+1
+        and #3
+        sta [ptr0],z
+        lda #0
+        sta [ptr1],z
+        inz
+        lda rrb_char
+        sta tmp6
+        lda rrb_char+1
+        sta tmp6+1
+        ldx #RRB_W
+-       lda tmp6
+        sta [ptr0],z
+        lda rrb_cflags
+        sta [ptr1],z
+        inz
+        lda tmp6+1
+        sta [ptr0],z
+        lda rrb_ccol
+        sta [ptr1],z
+        inz
+        inw tmp6
+        dex
+        bne -
+        ldz #0
+l_rp_skip:
+        clc
+        rts
+l_rp_full:
+        sec
+        rts
+
+rrb_put_obj:
+        ; row0 = y >> 3 (signed), shift = y & 7
+        lda rrb_y
+        and #7
+        sta tmp1
+        lda rrb_y+1
+        sta tmp7+1
+        lda rrb_y
+        sta tmp7
+        ldx #3
+-       lda tmp7+1
+        cmp #$80                        ; arithmetic shift right
+        ror tmp7+1
+        ror tmp7
+        dex
+        bne -
+        ; first character = rrb_char + shift * (h + 1) * RRB_W
+        lda rrb_obj_h
+        inc a
+        sta tmp0                        ; h + 1 rows
+        lda rrb_char
+        sta tmp2
+        sta l_rpo_char
+        lda rrb_char+1
+        sta tmp3
+        sta l_rpo_char+1
+        ldx tmp1
+        beq l_rpo_rows
+-       ldy tmp0
+-       clc
+        lda tmp2
+        adc #RRB_W
+        sta tmp2
+        bcc +
+        inc tmp3
++       dey
+        bne -
+        dex
+        bne --
+l_rpo_rows:
+        ; rows row0 .. row0 + h (only those on the screen)
+        lda tmp7+1
+        bne l_rpo_next                  ; above (negative) or far below: skip this row
+        lda tmp7
+        sta rrb_row
+        lda tmp2
+        sta rrb_char
+        lda tmp3
+        sta rrb_char+1
+        jsr rrb_put
+l_rpo_next:
+        clc
+        lda tmp2
+        adc #RRB_W
+        sta tmp2
+        bcc +
+        inc tmp3
++       inw tmp7
+        dec tmp0
+        bne l_rpo_rows
+        lda l_rpo_char                  ; rrb_char back as the caller set it
+        sta rrb_char
+        lda l_rpo_char+1
+        sta rrb_char+1
+        rts
+l_rpo_char:     .word 0
+
+rrb_flip:
+        lda rrb_back
+        inc a
+        sta l_rrb_req
+        lda rrb_back
+        eor #1
+        sta rrb_back
+        rts
+
+rrb_present:
+        jsr rrb_flip
+-       lda l_rrb_req
+        bne -
+        rts
+
+rrb_irq:
+        lda l_rrb_req
+        beq +
+        dec a
+        jsr l_rrb_show
+        lda #0
+        sta l_rrb_req
++       rts
+
+; A = buffer to show: screen and colour RAM pointers
+l_rrb_show:
+        asl a
+        tax
+        lda l_rrb_col,x
+        sta VIC4_COLPTR
+        lda l_rrb_col+1,x
+        sta VIC4_COLPTR+1
+        txa
+        asl a
+        tax
+        lda l_rrb_scr,x
+        sta VIC4_SCRNPTR
+        lda l_rrb_scr+1,x
+        sta VIC4_SCRNPTR+1
+        lda l_rrb_scr+2,x
+        sta VIC4_SCRNPTR+2
+        lda l_rrb_scr+3,x
+        and #$0f                        ; (bits 4-5 of $D063: CHRCOUNT bits 8-9 = 0)
+        sta VIC4_SCRNPTR+3
+        rts
+
+rrb_make_shifts:
+        ; for shift s, row p, column c, line y: 8 pixels from source row p*8+y-s (or 0)
+        lda #0
+        sta tmp1                        ; s
+l_rms_s:
+        lda #0
+        sta tmp2                        ; p
+l_rms_p:
+        lda #0
+        sta tmp3                        ; c
+l_rms_c:
+        ldy #0                          ; y
+l_rms_y:
+        ; source row = p*8 + y - s (signed byte, -7..)
+        lda tmp2
+        asl a
+        asl a
+        asl a
+        sta tmp0
+        tya
+        clc
+        adc tmp0
+        sec
+        sbc tmp1
+        bmi l_rms_zero
+        sta tmp0
+        lda rrb_obj_h
+        asl a
+        asl a
+        asl a
+        cmp tmp0
+        beq l_rms_zero                  ; row >= h*8: below the picture
+        bcc l_rms_zero
+        ; ptr2 = ptr0 + row * RRB_W * 8 + c * 8
+        lda tmp0
+        sta MULTINA
+        lda #0
+        sta MULTINA+1
+        sta MULTINA+2
+        sta MULTINA+3
+        sta MULTINB+1
+        sta MULTINB+2
+        sta MULTINB+3
+        lda #RRB_W * 8
+        sta MULTINB
+        lda tmp3
+        asl a
+        asl a
+        asl a
+        clc
+        adc MULTOUT
+        sta tmp6
+        lda MULTOUT+1
+        adc #0
+        sta tmp6+1
+        clc
+        lda ptr0
+        adc tmp6
+        sta ptr2
+        lda ptr0+1
+        adc tmp6+1
+        sta ptr2+1
+        lda ptr0+2
+        adc #0
+        sta ptr2+2
+        lda ptr0+3
+        adc #0
+        sta ptr2+3
+        ldz #0
+-       lda [ptr2],z
+        beq +
+        clc
+        adc rrb_shift_add
++       sta [ptr1],z
+        inz
+        cpz #8
+        bne -
+        bra l_rms_line
+l_rms_zero:
+        ldz #0
+        lda #0
+-       sta [ptr1],z
+        inz
+        cpz #8
+        bne -
+l_rms_line:
+        ldz #0
+        clc                             ; next 8 bytes of the destination
+        lda ptr1
+        adc #8
+        sta ptr1
+        bcc +
+        inc ptr1+1
+        bne +
+        inc ptr1+2
++       iny
+        cpy #8
+        bne l_rms_y
+        inc tmp3
+        lda tmp3
+        cmp #RRB_W
+        bne l_rms_c
+        inc tmp2
+        lda tmp2
+        cmp rrb_obj_h
+        beq +
+        bcs l_rms_pend
++       jmp l_rms_p
+l_rms_pend:
+        inc tmp1
+        lda tmp1
+        cmp #8
+        beq +
+        jmp l_rms_s
++       ldz #0
+        rts
