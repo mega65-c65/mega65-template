@@ -2,7 +2,8 @@
 ; lib/mouse.asm - 1351-compatible mouse (from deluxepaint65 / mega-simcity).
 ;
 ;   mouse_init     centre the pointer, prime the pot baseline
-;   mouse_poll     once a frame: mouse_x (0..MOUSE_MAX_X, word), mouse_y (0..MOUSE_MAX_Y),
+;   mouse_poll     once a frame: mouse_x (0..MOUSE_MAX_X, word), mouse_y (0..MOUSE_MAX_Y,
+;                  word: 399 for a 640x400 screen; programs at 200 lines can read the low byte),
 ;                  mouse_buttons (raw), and one-frame edges mouse_left_click /
 ;                  _release, mouse_right_click / _release (debounced)
 ;
@@ -42,7 +43,7 @@ l_mou_buttons   = CIA1_PRB
         .endif
 
 mouse_x:             .word 0
-mouse_y:             .byte 0
+mouse_y:             .word 0         ; (a word: MOUSE_MAX_Y = 399 at 640x400)
 mouse_buttons:       .byte 0
 mouse_left_click:    .byte 0
 mouse_left_release:  .byte 0
@@ -72,8 +73,10 @@ mouse_init:
         sta mouse_x
         lda #>((MOUSE_MAX_X + 1) / 2)
         sta mouse_x+1
-        lda #(MOUSE_MAX_Y + 1) / 2
+        lda #<((MOUSE_MAX_Y + 1) / 2)
         sta mouse_y
+        lda #>((MOUSE_MAX_Y + 1) / 2)
+        sta mouse_y+1
         jsr l_mou_sample
         lda l_mou_sx
         sta l_mou_oldx
@@ -311,19 +314,29 @@ l_mou_addy:
         adc mouse_y
         sta l_mou_t
         txa
-        adc #0
+        adc mouse_y+1
+        sta l_mou_t+1
         bmi l_mou_y0
+        cmp #>MOUSE_MAX_Y
+        bcc l_mou_yok
         bne l_mou_ymax
         lda l_mou_t
-        cmp #MOUSE_MAX_Y + 1
-        bcs l_mou_ymax
-        sta mouse_y
-        rts
+        cmp #<MOUSE_MAX_Y + 1
+        bcc l_mou_yok
 l_mou_ymax:
-        lda #MOUSE_MAX_Y
+        lda #<MOUSE_MAX_Y
         sta mouse_y
+        lda #>MOUSE_MAX_Y
+        sta mouse_y+1
         rts
 l_mou_y0:
         lda #0
         sta mouse_y
+        sta mouse_y+1
+        rts
+l_mou_yok:
+        lda l_mou_t
+        sta mouse_y
+        lda l_mou_t+1
+        sta mouse_y+1
         rts

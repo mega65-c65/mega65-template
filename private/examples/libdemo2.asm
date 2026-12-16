@@ -174,7 +174,7 @@ entry:
         sta hws_x+1
         lda mouse_y
         sta hws_y
-        lda #0
+        lda mouse_y+1
         sta hws_y+1
         ldx #0
         jsr hws_place

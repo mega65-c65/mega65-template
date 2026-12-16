@@ -30,7 +30,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 # the disk to boot and the label file: $MEGA65_D81 / $MEGA65_LBL, else the first in target/
 D81 = os.environ.get('MEGA65_D81') or (sorted(glob.glob(os.path.join(ROOT, 'target', '*.d81'))) or [''])[0]
 LBL = os.environ.get('MEGA65_LBL') or (sorted(glob.glob(os.path.join(ROOT, 'target', '*.lbl'))) or [''])[0]
-PORT = 4510
+# the uartmon port: $MEGA65_PORT (default 4510), so two runs can go side by side.
+# (Don't set USERPROFILE/APPDATA for c1541 in the same shell: Xemu then can't start.)
+PORT = int(os.environ.get('MEGA65_PORT', '4510'))
 
 
 def labels():

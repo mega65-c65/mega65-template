@@ -13,7 +13,8 @@
 ;                  bits 0-7 / 8-15 / 16-23 (any chip RAM).
 ;   hws_place      X = sprite, hws_x (word) / hws_y (word) = SCREEN pixels (0,0 = top
 ;                  left of the 320x200 text area): adds the border offset and hws_xfix,
-;                  sets all X/Y high bits
+;                  sets all X/Y high bits. With V400 on, hws_y counts the 400 lines
+;                  (halved here: sprites stay 2 lines a pixel, placed to 2 lines)
 ;   hws_on / hws_off   X = sprite
 ;   hws_colour     X = sprite, A = colour
 ;   is_real_hw     A = 1 on a real MEGA65, 0 in Xemu (set by hws_init)
@@ -272,11 +273,20 @@ hws_place:
         adc #0
         sta tmp4+1
 l_hws_nofix:
-        clc
-        lda hws_y
+        lda hws_y                       ; V400 ($D031 bit 3): y counts 400 lines, but sprite
+        sta tmp5                        ; Y stays in VIC-II units of 2 lines (book Q-32,
+        lda hws_y+1                     ; unless SPRENV400): halve it
+        sta tmp5+1
+        lda VIC3_CTRL
+        and #%00001000
+        beq +
+        lsr tmp5+1
+        ror tmp5
++       clc
+        lda tmp5
         adc #HWS_SCREEN_Y
         sta tmp5
-        lda hws_y+1
+        lda tmp5+1
         adc #0
         sta tmp5+1
         txa
