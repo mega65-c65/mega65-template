@@ -358,6 +358,9 @@ The multiplier's output is live: `MULTOUT` changes as soon as an input does. To 
 - `$D100`/`$D200`/`$D300` = red/green/blue for 256 entries, **nibble-swapped**: write `(v & 15) << 4 | v >> 4`. `$D030` bit 2 selects the RAM palette. `$D070` picks the banks that are edited and shown (screen, sprites, alt).
 - Reserve fixed entries (UI colours, cycling logos) and quantise the art around them at build time.
 - Palette-only effects (dimming, cycling, night) cost no redraw.
+- **[Xemu] Read `$D070` after switching to VIC-IV mode.** mega-simcity's TILE-EDIT read it at the program's start, to put the bank selection back on quit, and got the wrong value in Xemu. Reading it once after the VIC-IV unlock gave the right one.
+- **Fixed interface colours whatever palette the art loads: the alternate palette bank.** Fill a spare bank with the colours the interface needs and select it as the alternate bank (`$D070` bits 1-0, ABTPALSEL; the register is 7-6 MAPEDPAL, the bank `$D100-$D3FF` writes, 5-4 BTPALSEL, the bank text and bitmaps show, 3-2 SPRPALSEL, 1-0 ABTPALSEL). With attributes on (`$D031` bit 5), a cell whose colour-RAM byte 1 has bold + reverse set (`$60`) is painted from the alternate bank. Bold reads the cell's ink as 16 + ink, so put the interface's ink colours at 16 + ink in that bank. Every other cell must keep those bits clear, or it draws from the alternate bank too. mega-simcity's navy title bars (top row, map window) work this way, with no extra glyphs.
+- Sprites can use their own palette bank (`$D070` bits 2-3) loaded with fixed colours, so a pointer or selection box looks the same whatever palette a loaded file brings. Writes to the screen's bank don't reach it.
 
 ### Full Colour Mode (FCM) framebuffer
 
@@ -387,7 +390,7 @@ The multiplier's output is live: `MULTOUT` changes as soon as an input does. To 
 
 ### Text and NCM
 
-- Text attributes reverse, underline, blink and bold are "colours 16-31" (VIC-III).
+- Text attributes reverse, underline, blink and bold are "colours 16-31" (VIC-III). Bold + reverse together paint the cell from the alternate palette bank (see Palette).
 - ROM font A has the ASCII glyphs `{ } [ ] _ | \ ~`. The C64 upper-case font is at `$29000` in the ROM image, lower case at `$29800`.
 - BASIC65's default sprite pointer table is at screen + `$7F8`.
 - NCM (16 colours per char, 16 px wide chars): coarse and fine scroll work. Circles in 640-wide modes aren't aspect-corrected (the book).
@@ -403,6 +406,7 @@ The multiplier's output is live: `MULTOUT` changes as soon as an input does. To 
 
 - Coordinates are VIC sprite coordinates: in H320, the top-left visible pixel is X = 24, Y = 50. X low bytes `$D000+2n`, Y `$D001+2n`; the 9th X bit in `$D010`, more MSBs in `$D05F`/`$D077`/`$D078` (read-modify-write to keep other sprites' bits).
 - **H320 sprite X on real hardware vs Xemu: not settled.** Some projects found real hardware showed sprites 16 px further left than Xemu and needed a +16 correction (detected with `$D60F` bit 5). Others (ms-pacman-mega65, Dec 2026) found that correction put sprites to the right on hardware and needed none. The MEGA65 core has not changed between them, so the cause is unknown. `lib/hwsprite.asm` defaults to `HWS_REALHW_FIX = 16`; a project can define its own value (it is `.weak`), e.g. `HWS_REALHW_FIX = 0`. Check sprite placement on hardware for every project, and note here what made the difference if it turns up. **In H640 (`$D031` bit 7) they agree: don't correct.** Lightsource's 640-wide GUI applied the +16 and the pointer sat 16 px right of the clicks on hardware, so it couldn't reach the left edge. `lib/hwsprite.asm` `hws_place` skips the correction at H640.
+- **[HW] A sprite frame drawn to sit inside a 16-pixel box fell one pixel short on hardware.** TILE-EDIT's swatch frame (640-wide screen) had to be made 17 pixels wide (the right edge in the third byte) to reach the box's right edge. The cause wasn't found. Check where sprite edges meet character art on hardware.
 - 16-bit sprite pointers: `$D06E` bit 7 (so `$80`) enables; the table base is `$D06C/$D06D`; each entry = data address / 64 (64-byte aligned).
 - `$D01B` priority: bit clear = in front of the characters. `$D01D` X-expand. A 24-px sprite shows 16 px by leaving the third byte 0.
 - `$D06B` is the 16-colour sprite enable (despite some code calling it a charset register). 16-colour sprites are 16 px wide, 8 bytes a row, high nibble = left pixel. The transparent nibble is `$D027+n`, so set it to 0. Colour c of sprite n is entry n*16+c of the sprite palette bank (`$D070` bits 2-3). After the takeover the screen used bank 3 (`$D070` = `$FF`), so bank 1 is free for sprites.

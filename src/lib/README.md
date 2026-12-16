@@ -187,4 +187,5 @@ needs. `docs/MEGA65_NOTES.md` section 11 has the rest of what was learned.
 | SAM speech into an audio-DMA ring | `megasam/src` |
 | IFF ILBM load/save (ByteRun1) | `deluxepaint65/src/overlays/ovr-iff.asm` |
 | Signed hardware maths, star field, 3D wireframe | `mega-elite/src/elite_math.asm`, `stars.asm`, `render.asm` |
+| Tile editor on the MEGA65 (640x200, mouse, menus and dialogs, pixel grid, RGB colour sliders, character/palette export as asm), editing MCTS tilesets (`tools/mcts.py`) | `mega-simcity/src/tile-edit.asm`, `te_gui.asm`, `te_mcts.asm`; loading a tileset and looking tiles up by ID: `mega-simcity/src/tileset_load.asm` (`tset_open`) |
 | Returning cleanly to BASIC | `little-mega-people/src/engine/render.asm` (`screen_restore_basic`). Save the 4 CHARPTR bytes at boot: the font lives in WOM (`$FF7E000`) on real hardware. |

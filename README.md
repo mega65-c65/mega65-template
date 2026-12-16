@@ -9,7 +9,8 @@ Build
 Run `build.bat`. It assembles `src/main.asm` with 64tass and writes `target/<project>.d81` with
 c1541. If the project ships assets, `tools/build_assets.py` runs first: it turns
 `src/assets/` into `src/gen/` and the packed files in `target/assets/`, using
-`tools/m65assets.py` and `tools/pack.py`. With code overlays (`OVERLAYS=` in `build.bat`, see
+`tools/m65assets.py` and `tools/pack.py` (and `tools/mcts.py` for full-colour character
+tilesets, `docs/TILESET_FORMAT.md`). With code overlays (`OVERLAYS=` in `build.bat`, see
 `src/lib/README.md`), each overlay becomes its own file on the disk, cut out of the one
 assembly by `tools/cut.py`. (Delete this sentence if the project has none.)
 
