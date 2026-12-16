@@ -19,12 +19,13 @@
         .include "tui_help_defs.asm"
 
         .weak
-TUI_HELP_ROWS   = 19                    ; rows of the panel, frame included
+TUI_HELP_ROWS   = TUI_ROWS == 50 ? 44 : 19  ; rows of the panel, frame included (from row 1;
+                                        ; the reference bar is the bottom row)
         .endweak
 
 l_hp_textrows   = TUI_HELP_ROWS - 2
 L_HP_MAXLINES   = 120
-L_HP_MAXLINKS   = 24
+L_HP_MAXLINKS   = TUI_ROWS == 50 ? 48 : 24    ; links on screen at once
 
 tui_hc_text:    .byte $07
 tui_hc_arrow:   .byte $0A

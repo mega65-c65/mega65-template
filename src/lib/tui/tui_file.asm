@@ -41,7 +41,9 @@ TFD_SAVE        = 1
 TFD_NAME_LEN    = 16
         .weak
 TFD_DIR_MAX     = 144                   ; 21 bytes each
-TFD_DIR_BASE    = $13000                ; the list: chip RAM, any bank but not bank 0's need
+TFD_DIR_BASE    = TUI_ROWS == 50 ? $17000 : $13000  ; the list: chip RAM, any bank but
+                                        ; not bank 0's need. (At 50 rows the screen RAM at
+                                        ; $12000 runs to $13F3F; $14000 is the audio ring, $16000 TUI_FONT_IMAGE)
 TFD_PATH_BASE   = TFD_DIR_BASE + TFD_DIR_MAX * TFD_ENTRY    ; 544 bytes
         .endweak
 
@@ -555,21 +557,22 @@ l_tfd_name:      .fill TFD_NAME_LEN + 1
 L_TFD_FIELD        = 1                     ; (control numbers)
 L_TFD_LIST         = 3
 L_TFD_RADIO        = 5
+L_TFD_XH           = TUI_ROWS == 50 ? 16 : 0   ; a taller list on the 50-row screen
 l_tfd_file_dlg:
-        #DLG 22, 50, l_tfd_t_open, l_tfd_file_hook
+        #DLG 22 + L_TFD_XH, 50, l_tfd_t_open, l_tfd_file_hook
 l_tfd_file_title = l_tfd_file_dlg + 2
         #DLG_LABEL 2, 2, l_tfd_filename
         #DLG_TEXT 2, 14, 32, tfd_name, 32, 1
         #DLG_LABEL 4, 15, l_tfd_files
-        #DLG_LIST 6, 14, 22, 8, l_tfd_dir_item, tfd_dir_state
-        #DLG_LABEL 16, 9, l_tfd_drive
-        #DLG_RADIO 16, 16, l_tfd_d8, l_tfd_unit_var, 8
-        #DLG_RADIO 16, 22, l_tfd_d9, l_tfd_unit_var, 9
-        #DLG_RADIO 16, 28, l_tfd_d10, l_tfd_unit_var, 10
-        #DLG_RADIO 16, 35, l_tfd_d11, l_tfd_unit_var, 11
-        #DLG_HLINE 18
-        #DLG_BUTTON 19, DLG_AUTO, l_tfd_ok, ID_OK, 1
-        #DLG_BUTTON 19, DLG_AUTO, l_tfd_cancel, 0
+        #DLG_LIST 6, 14, 22, 8 + L_TFD_XH, l_tfd_dir_item, tfd_dir_state
+        #DLG_LABEL 16 + L_TFD_XH, 9, l_tfd_drive
+        #DLG_RADIO 16 + L_TFD_XH, 16, l_tfd_d8, l_tfd_unit_var, 8
+        #DLG_RADIO 16 + L_TFD_XH, 22, l_tfd_d9, l_tfd_unit_var, 9
+        #DLG_RADIO 16 + L_TFD_XH, 28, l_tfd_d10, l_tfd_unit_var, 10
+        #DLG_RADIO 16 + L_TFD_XH, 35, l_tfd_d11, l_tfd_unit_var, 11
+        #DLG_HLINE 18 + L_TFD_XH
+        #DLG_BUTTON 19 + L_TFD_XH, DLG_AUTO, l_tfd_ok, ID_OK, 1
+        #DLG_BUTTON 19 + L_TFD_XH, DLG_AUTO, l_tfd_cancel, 0
         #DLG_END
 l_tfd_t_open:     .null "Open"
 l_tfd_t_saveas:   .null "Save As"

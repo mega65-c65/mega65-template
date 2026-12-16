@@ -1,6 +1,10 @@
 ;=======================================================================================
-; lib/tui/tui_screen.asm - an 80x25 character screen where every cell has its own foreground
-; and background colour, DOS style. Needs lib/dma.asm, tui_font.asm, tui_zp.asm.
+; lib/tui/tui_screen.asm - an 80x25 (or 80x50) character screen where every cell has its own
+; foreground and background colour, DOS style. Needs lib/dma.asm, tui_font.asm, tui_zp.asm.
+;
+; TUI_ROWS = 50 (defined before the includes) gives 80x50 on a 640x400 screen (H640 + V400):
+; the same 8x8 glyphs, half as tall on the display. Define MOUSE_MAX_Y = 399 as well. The
+; screen and colour RAM, and each saved-screen level, then double (see the settings below).
 ;
 ; How: Full Colour Mode. The font is rendered 8 times at TUI_ATLAS, once per background
 ; colour, with foreground pixels set to $FF. The VIC-IV draws pixel value $FF in the
@@ -36,17 +40,23 @@
 ;=======================================================================================
 
         .weak
-TUI_SCREEN      = $12000                ; screen RAM, 4000 bytes
+TUI_ROWS        = 25                    ; 25 (640x200) or 50 (640x400, V400)
+TUI_SCREEN      = $12000                ; screen RAM, TUI_SCREEN_SIZE bytes (to $12F9F / $13F3F)
 TUI_COLOUR_OFS  = $0800                 ; colour RAM offset: above the KERNAL's 2 KB window
-TUI_LAYER_BASE  = $87F0000              ; attic: saved screens
-TUI_LAYERS      = 8                     ; 8 KB per level
+                                        ; ($FF80800-$FF8159F, or -$FF8273F at 50 rows)
+TUI_LAYER_BASE  = TUI_ROWS == 50 ? $87E0000 : $87F0000  ; attic: saved screens, 64 KB-aligned
+TUI_LAYERS      = 8                     ; 8 KB per level (16 KB at 50 rows)
 TUI_CHARSET     = 0                     ; 0 = the whole CP437 font (tui_font.asm); 1 = ASCII and
                                         ; lines from it plus PETSCII graphics from ROM
                                         ; (tui_font_mixed.asm, tui_petscii.asm)
         .endweak
 
 TUI_COLS        = 80
-TUI_ROWS        = 25
+TUI_SCREEN_SIZE = TUI_COLS * TUI_ROWS * 2   ; screen RAM bytes, and colour RAM bytes
+L_TUI_LEVEL     = TUI_ROWS == 50 ? $4000 : $2000    ; a saved-screen level: screen, then colours
+        .cerror TUI_ROWS != 25 && TUI_ROWS != 50, "TUI_ROWS must be 25 or 50"
+        .cerror (TUI_LAYER_BASE & $FFFF) != 0, "TUI_LAYER_BASE must be 64 KB-aligned"
+        .cerror ((TUI_LAYER_BASE + TUI_LAYERS * L_TUI_LEVEL - 1) >> 20) != (TUI_LAYER_BASE >> 20), "TUI saved screens cross a megabyte"
 TUI_ATLAS       = $40000                ; 128 KB of glyphs in banks 4-5
 TUI_CHAR_HI     = TUI_ATLAS >> 14       ; high byte of the character number for background 0
 
@@ -152,7 +162,11 @@ tui_init:
         sta VIC4_CTRL
         lda VIC3_CTRL
         and #%01010111                  ; no ATTR, no V400, keep 40 MHz
+        .if TUI_ROWS == 50
+        ora #%10001000                  ; H640 + V400
+        .else
         ora #%10000000                  ; H640
+        .endif
         sta VIC3_CTRL
         lda #160
         sta VIC4_LINESTEP
@@ -757,7 +771,7 @@ l_tui_buf:      .fill 5
 l_tui_tens:     .byte <10000, <1000, <100, <10, <1
 l_tui_tenh:     .byte >10000, >1000, >100, >10, >1
 
-; save the screen and its colours (2 x 4000 bytes) on the attic stack
+; save the screen and its colours (2 x TUI_SCREEN_SIZE bytes) on the attic stack
 tui_push:
         jsr l_tui_layerptr
         jsr l_tui_scr1
@@ -780,6 +794,22 @@ tui_pop:
 
 ; ptr2 = layer + 0
 l_tui_layerptr:
+        lda #0
+        sta ptr2
+        .if L_TUI_LEVEL == $4000
+        lda tui_layer                   ; 16 KB a level: bits 14+
+        lsr
+        lsr
+        clc
+        adc #`TUI_LAYER_BASE
+        sta ptr2+2
+        lda tui_layer
+        lsr
+        ror
+        ror
+        and #$C0
+        sta ptr2+1
+        .else
         lda tui_layer                   ; 8 KB a level: bits 13+
         asl
         asl
@@ -787,18 +817,17 @@ l_tui_layerptr:
         asl
         asl
         sta ptr2+1
-        lda #0
-        sta ptr2
         lda #`TUI_LAYER_BASE
         sta ptr2+2
+        .endif
         lda #TUI_LAYER_BASE >> 24
         sta ptr2+3
         rts
-; ptr2 = layer + 4 KB
+; ptr2 = layer + half a level (the colours)
 l_tui_layerptr2:
         jsr l_tui_layerptr
         lda ptr2+1
-        ora #$10
+        ora #>(L_TUI_LEVEL / 2)
         sta ptr2+1
         rts
 l_tui_swap:
@@ -850,9 +879,9 @@ l_tui_col2:
         sta ptr2+3
         rts
 l_tui_copy:
-        lda #<4000
+        lda #<TUI_SCREEN_SIZE
         sta tmp5
-        lda #>4000
+        lda #>TUI_SCREEN_SIZE
         sta tmp5+1
         jmp dma_copy_far
 

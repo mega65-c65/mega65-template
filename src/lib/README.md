@@ -52,7 +52,7 @@ little-mega-people and (the platform-game methods) mega65-smb3.
 | `fixtrig.asm` | fixed | `fsin_deg` / `fcos_deg`: sine and cosine of an angle in degrees (16.16), whole degrees from a table and linear in between. `FT_PTR`: a base-page word it may change (default `ptr0`) |
 | `math.asm` | – | `mul16`, `div16` (hardware), `rand`, `rand_seed_hw` (hardware RNG, bounded wait) |
 
-For a DOS-style text interface (menus, dialogs, a file dialog, mouse, per-cell colours), see `src/lib/tui/README.md`.
+For a DOS-style text interface (80x25 or 80x50; menus, dialogs, a file dialog, mouse, per-cell colours), see `src/lib/tui/README.md`.
 
 ## Default memory layout
 

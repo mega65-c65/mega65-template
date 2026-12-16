@@ -1,8 +1,8 @@
 MEGA65 TUI library
 ==================
 
-A DOS-style text user interface for the MEGA65: an 80x25 screen where every cell has its own
-foreground and background colour, a mouse pointer, menus, dialogs and a help viewer. Everything is
+A DOS-style text user interface for the MEGA65: an 80x25 (or 80x50) screen where every cell has its
+own foreground and background colour, a mouse pointer, menus, dialogs and a help viewer. Everything is
 keyboard and mouse driven. It knows nothing about the application using it.
 
 | File | Gives |
@@ -64,6 +64,25 @@ loop:
         .include "lib/tui/tui_font.asm"
 ```
 
+80x50
+-----
+
+The screen is 80x25 (640x200) unless the program defines `TUI_ROWS = 50` before the includes,
+which gives 80x50 on a 640x400 screen (H640 + V400). It's an assembly-time setting, not a variable:
+the row table, the saved-screen size, the cursor shapes and the memory defaults all follow from it,
+so a 25-row program carries nothing for 50 rows. Define the mouse's range to match:
+
+```
+TUI_ROWS        = 50                    ; 80x50
+MOUSE_MAX_Y     = 399                   ; TUI_ROWS * 8 - 1 (tui_event.asm checks it)
+```
+
+The glyphs stay 8x8, so each row is half as tall on the display. `mouse_y` counts the 400 lines and
+the row is `mouse_y / 8`, 0-49. Dialogs and message boxes are centred on the taller screen; the help
+panel grows to 44 rows (`TUI_HELP_ROWS`) and the file dialog's list to 24. Use `TUI_ROWS` rather
+than 25 or 24 in your own layout. `private/examples/tui50demo.asm` shows it (and builds at 25 rows
+with `-D TUI50D_ROWS=25`).
+
 A dialog
 --------
 
@@ -121,10 +140,10 @@ Memory
 | What | Where | Change it with |
 |---|---|---|
 | Glyphs | `$40000-$5FFFF`, 128 KB | Fixed |
-| Screen RAM | `$12000`, 4000 bytes | `TUI_SCREEN` |
-| Colour RAM | `$FF80800`, 4000 bytes: above the 2 KB window the KERNAL uses | `TUI_COLOUR_OFS` |
-| Saved screens | Attic `$87F0000`, 8 KB per level, 8 levels | `TUI_LAYER_BASE`, `TUI_LAYERS` |
-| File list and path (`tui_file.asm`) | `$13000`, 3.5 KB | `TFD_DIR_BASE`, `TFD_DIR_MAX`, `TFD_PATH_BASE` |
+| Screen RAM | `$12000`, 4000 bytes (8000 at 50 rows: to `$13F3F`) | `TUI_SCREEN` |
+| Colour RAM | `$FF80800`, 4000 bytes (8000 at 50 rows): above the 2 KB window the KERNAL uses | `TUI_COLOUR_OFS` |
+| Saved screens | Attic `$87F0000`, 8 KB per level, 8 levels (50 rows: `$87E0000`, 16 KB per level) | `TUI_LAYER_BASE` (64 KB-aligned), `TUI_LAYERS` |
+| File list and path (`tui_file.asm`) | `$13000`, 3.5 KB (`$17000` at 50 rows) | `TFD_DIR_BASE`, `TFD_DIR_MAX`, `TFD_PATH_BASE` |
 | Help text (`tui_help.asm`) | Wherever you put it: any chip-RAM bank | `tui_help_bank` |
 | Sprites | 0 and 1: the pointer. 2: the text cursor | `TUI_SPR_*` in `tui_event.asm` |
 

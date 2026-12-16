@@ -1,7 +1,8 @@
 ;=======================================================================================
 ; lib/tui/tui_event.asm - one event stream for keyboard and mouse, the mouse pointer and the
 ; text cursor. Needs lib/mouse.asm, lib/hwsprite.asm, lib/system.asm (frame IRQ).
-; Define MOUSE_MAX_X = 319 and MOUSE_MAX_Y = 199 (the defaults).
+; Define MOUSE_MAX_X = 319 and MOUSE_MAX_Y = 199 (the defaults), or MOUSE_MAX_Y = 399 with
+; TUI_ROWS = 50: a cell is then 4 x 8 mouse counts either way, row = mouse_y / 8.
 ;
 ;   tui_event_init   after tui_init: sprites, mouse
 ;   tui_wait_event   wait for an event: A = tui_ev. See below.
@@ -92,11 +93,12 @@ TUI_BLINK       = 16                    ; frames per blink phase
 TUI_REPEAT1     = 18                    ; frames before EV_REPEAT starts
 TUI_REPEAT2     = 4                     ; and between repeats
 TUI_DBLCLICK    = 22                    ; frames a double click may take
+        .cerror MOUSE_MAX_Y != TUI_ROWS * 8 - 1, "TUI: define MOUSE_MAX_Y = TUI_ROWS * 8 - 1 (199, or 399 at 50 rows)"
 
 tui_ev:         .byte 0
 tui_ev_key:     .byte 0
 tui_ev_mods:    .byte 0
-tui_mrow:       .byte 12
+tui_mrow:       .byte TUI_ROWS / 2
 tui_mcol:       .byte 40
 tui_dbl:        .byte 0
 tui_cursor_big: .byte 0
@@ -123,7 +125,7 @@ l_tev_wait:     .byte 0
 l_tev_ptr_on:   .byte 0
 l_tev_hidden:   .byte 0                 ; tui_pointer_hide hid it
 l_tev_hx:       .word 0                 ; ...with the mouse here
-l_tev_hy:       .byte 0
+l_tev_hy:       .word 0
 l_tev_altdown:  .byte 0
 l_tev_altused:  .byte 0
 l_tev_curon:    .byte 0                 ; the application wants a cursor
@@ -132,7 +134,7 @@ l_tev_blink:    .byte 0
 l_tev_currow:   .byte 0
 l_tev_curcol:   .byte 0
 l_tev_oldx:     .word 0
-l_tev_oldy:     .byte 0
+l_tev_oldy:     .word 0
 l_tev_raw:      .byte 0
 l_tev_rawm:     .byte 0
 l_tev_rawdir:   .byte 0                 ; KEYDIRECT's two bits
@@ -154,8 +156,8 @@ tui_event_init:
         ldy #>l_tev_arrow_f
         jsr hws_shape
         ldx #TUI_SPR_CURSOR
-        lda #<l_tev_cur_line
-        ldy #>l_tev_cur_line
+        lda #<L_TEV_CUR_LINE
+        ldy #>L_TEV_CUR_LINE
         jsr hws_shape
         ldx #TUI_SPR_OUTLINE
         lda #TUI_BLACK
@@ -176,6 +178,8 @@ tui_event_init:
         sta l_tev_oldx+1
         lda mouse_y
         sta l_tev_oldy
+        lda mouse_y+1
+        sta l_tev_oldy+1
         rts
 
 tui_cursor_on:
@@ -199,11 +203,11 @@ l_tev_cur_show:
         ldx #TUI_SPR_CURSOR
         lda tui_cursor_big
         beq +
-        lda #<l_tev_cur_block
-        ldy #>l_tev_cur_block
+        lda #<L_TEV_CUR_BLOCK
+        ldy #>L_TEV_CUR_BLOCK
         bra ++
-+       lda #<l_tev_cur_line
-        ldy #>l_tev_cur_line
++       lda #<L_TEV_CUR_LINE
+        ldy #>L_TEV_CUR_LINE
 +       jsr hws_shape
         ldx #TUI_SPR_CURSOR
         lda tui_cursor_ink
@@ -216,13 +220,14 @@ l_tev_cur_show:
         sta hws_x+1
         asl hws_x
         rol hws_x+1
+        lda #0                          ; y = row * 8 (400-line units at 50 rows)
+        sta hws_y+1
         lda l_tev_currow
         asl
         asl
         asl
+        rol hws_y+1
         sta hws_y
-        lda #0
-        sta hws_y+1
         ldx #TUI_SPR_CURSOR
         jsr hws_place
         ldx #TUI_SPR_CURSOR
@@ -407,12 +412,14 @@ l_tev_dbg_moved:
         lda #0
         rol
         sta mouse_x+1
+        lda #0
+        sta mouse_y+1
         lda tui_mrow
         asl
         asl
         asl
-        clc
-        adc #1
+        rol mouse_y+1                   ; (row * 8 + 1: bit 0 clear, no carry)
+        ora #1
         sta mouse_y
         lda l_tev_dbgold
         and #1
@@ -465,6 +472,9 @@ l_tev_mouse:
         bne l_tev_mv
         lda mouse_y
         cmp l_tev_oldy
+        bne l_tev_mv
+        lda mouse_y+1
+        cmp l_tev_oldy+1
         beq l_tev_btn
 l_tev_mv:
         lda mouse_x
@@ -473,6 +483,8 @@ l_tev_mv:
         sta l_tev_oldx+1
         lda mouse_y
         sta l_tev_oldy
+        lda mouse_y+1
+        sta l_tev_oldy+1
         jsr l_tev_move_ptr
         ; cell
         lda mouse_x+1                   ; col = x / 4
@@ -483,8 +495,10 @@ l_tev_mv:
         cmp tui_mcol
         sta tui_mcol
         php
-        lda mouse_y                     ; row = y / 8
+        lda mouse_y+1                   ; row = y / 8 (y is a word: 0-399 at 50 rows)
         lsr
+        lda mouse_y
+        ror
         lsr
         lsr
         cmp tui_mrow
@@ -609,6 +623,8 @@ tui_pointer_hide:
         sta l_tev_hx+1
         lda mouse_y
         sta l_tev_hy
+        lda mouse_y+1
+        sta l_tev_hy+1
         ldx #TUI_SPR_OUTLINE
         jsr hws_off
         ldx #TUI_SPR_FILL
@@ -639,13 +655,23 @@ l_tev_move_ptr:
 +       bne l_tev_place_ptr
         cpx #TUI_HIDE_SLOP
         bcs l_tev_place_ptr
-        sec
+        sec                             ; the same for y (a word: 400 lines)
         lda mouse_y
         sbc l_tev_hy
-        bcs +
+        tax
+        lda mouse_y+1
+        sbc l_tev_hy+1
+        bpl +
+        cmp #$FF
+        bne l_tev_place_ptr
+        txa
         eor #$FF
         inc a
-+       cmp #TUI_HIDE_SLOP
+        beq l_tev_place_ptr
+        tax
+        lda #0
++       bne l_tev_place_ptr
+        cpx #TUI_HIDE_SLOP
         bcs l_tev_place_ptr
         rts
 
@@ -657,7 +683,7 @@ l_tev_place_ptr:
         sta hws_x+1
         lda mouse_y
         sta hws_y
-        lda #0
+        lda mouse_y+1
         sta hws_y+1
         ldx #TUI_SPR_OUTLINE
         jsr hws_place
@@ -667,7 +693,7 @@ l_tev_place_ptr:
         sta hws_x+1
         lda mouse_y
         sta hws_y
-        lda #0
+        lda mouse_y+1
         sta hws_y+1
         ldx #TUI_SPR_FILL
         jsr hws_place
@@ -916,6 +942,25 @@ l_tev_arrow_f:
         .byte %00000011, 0, 0
         .byte %00000000, 0, 0
         .fill 21 * 3 - 14 * 3
+; At 50 rows a cell is 4 sprite pixels tall (sprite pixels stay 2 of the 400 lines)
+        .if TUI_ROWS == 50
+L_TEV_CUR_LINE  = l_tev_cur_line50
+L_TEV_CUR_BLOCK = l_tev_cur_block50
+        .align 64
+l_tev_cur_line50:
+        .fill 3 * 3
+        .byte %11110000, 0, 0
+        .fill 17 * 3
+        .align 64
+l_tev_cur_block50:
+        .byte %11110000, 0, 0
+        .byte %11110000, 0, 0
+        .byte %11110000, 0, 0
+        .byte %11110000, 0, 0
+        .fill 17 * 3
+        .else
+L_TEV_CUR_LINE  = l_tev_cur_line
+L_TEV_CUR_BLOCK = l_tev_cur_block
         .align 64
 l_tev_cur_line:
         .fill 6 * 3
@@ -933,3 +978,4 @@ l_tev_cur_block:
         .byte %11110000, 0, 0
         .byte %11110000, 0, 0
         .fill 13 * 3
+        .endif
