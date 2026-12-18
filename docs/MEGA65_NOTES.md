@@ -529,6 +529,15 @@ The multiplier's output is live: `MULTOUT` changes as soon as an input does. To 
   Fall back to "insert disk N (freezer), press RETURN".
 - Hypervisor trap `$70` toggles the ROM write protection on `$20000-$3FFFF`; test before and after.
 
+### SD card files (HYPPO)
+
+- `lib/sdfile.asm` lists folders and loads files from the SD card through HYPPO, without the KERNAL (so after the takeover too): `sd_cd`, `sd_readdir`, `sd_find`, `sd_load` (to chip RAM or attic).
+- **readdir** (`$14`): X = the descriptor opendir (`$12`) returned in A, Y = the page the 87-byte entry goes to (below `$80`). It doesn't use the transfer area. The entry: long name at +0 (not terminated; its length at +`$40`), 8.3 name at +`$41` (11 bytes, space padded), first cluster at +`$4E`, size at +`$52`, attributes at +`$56` (`$10` folder, `$08` volume label). Subfolders list `.` and `..` as well.
+- **chdir** (`$0C`) and **openfile** (`$18`) act on the entry readdir or findfile found last, not on the setname name. Xemu's `-hdosvirt` chdir goes by the setname name instead, so set both. [Xemu]
+- Keep the folder open until the file has been read: closing it first leaves HYPPO with no current file (`$89`). readfile (`$1A`) puts up to 512 bytes at `$FFD6E00` (`$D689` bit 7 set shows the SD buffer there), X/Y = the count. Read up to the size in the entry: end-of-file answers differ between HYPPO versions.
+- **HYPPO can't write files** (writefile and mkfile are unimplemented). To save to the card, write the FAT32 sectors yourself through the SD controller (`$D680`: `$57` opens the write gate, `$03` writes the sector numbered at `$D681-$D684`), as MegaNet's `client-src/sdwrite.asm` does.
+- Xemu's virtual HDOS makes up 8.3 names (`LONG GAM.D81`); a FAT card has `LONGGA~1.D81`. [Xemu]
+
 ### Reading and writing files
 
 - SEQ names: `name,s,r` read, `@0:name,s,w` write (replace), `name,s,a` append. `,P,W` writes a PRG. KERNAL SAVE replaces a file with the `@:` prefix.
