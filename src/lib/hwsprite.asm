@@ -5,9 +5,10 @@
 ;   hws_init       16-bit sprite pointers from a table in bank 0, all sprites off and
 ;                  in front, platform detected ($D60F bit 5). hws_xfix = HWS_REALHW_FIX
 ;                  on real hardware, 0 in Xemu, in H320 modes only (at H640 they agree,
-;                  so hws_place skips it). NOT SETTLED: some projects needed +16 on
-;                  hardware, others needed 0 (MEGA65_NOTES "Hardware sprites"). Check on
-;                  hardware; override with HWS_REALHW_FIX = 0 in the project if needed.
+;                  so hws_place skips it). Default 0: two H320 projects were verified on
+;                  hardware with no correction; mega-simcity needed +16 (MEGA65_NOTES
+;                  "Hardware sprites"). Check on hardware; set HWS_REALHW_FIX = 16 in the
+;                  project if its sprites sit 16 px left of true there.
 ;   hws_shape      X = sprite, A/Y = shape address lo/hi (bank 0, 64-byte aligned;
 ;                  21 rows x 3 bytes, C64 format). hws_shape_far: A/Y/Z = address
 ;                  bits 0-7 / 8-15 / 16-23 (any chip RAM).
@@ -45,7 +46,7 @@
         .weak
 HWS_SCREEN_X    = 24                    ; sprite coordinate of the first text pixel
 HWS_SCREEN_Y    = 50
-HWS_REALHW_FIX  = 16                    ; not settled: some projects need 0 (see above)
+HWS_REALHW_FIX  = 0                     ; mega-simcity needed 16 (see above)
 SPR_HGTEN       = $D055                 ; tall sprite enables
 SPR_HGT         = $D056                 ; their height
 SPR_X64         = $D057                 ; 64-bit rows (16 px in 16-colour mode)

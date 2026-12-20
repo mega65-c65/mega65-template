@@ -46,7 +46,9 @@ first commit, so `private/`, `target/` and generated files stay out of the proje
   - FCM text at any pixel position (`fcm_text`), a background cache in attic (`fcm_cache`),
     packed asset loading into attic (`unpack` with `tools/pack.py`);
   - sprite blitter, pixel-exact sprite collisions (`sprite_touch`), shape drawing (`draw`:
-    lines, rectangles, circles);
+    lines, rectangles, circles; `draw_shapes`: flood fill, ellipses, concave polygons,
+    gradients and palette ramps);
+  - IFF ILBM pictures, load and save with ByteRun1 (`iff`, over `kstream`);
   - VIC-IV hardware sprites;
   - RRB software sprites drawn by the VIC-IV (`rrb`: any number of objects at pixel positions
     over a character background, double-buffered);
@@ -67,7 +69,7 @@ first commit, so `private/`, `target/` and generated files stay out of the proje
   - real-time clock;
   - maths and random numbers.
 
-  The library README also lists working code that wasn't ported (NCM, flood fill,
+  The library README also lists working code that wasn't ported (NCM, arcs,
   FAT32, LZ decompression, music players, TCP/IP). Add new reusable code to the library, in the
   template as well.
 - **Loading assets:** do all KERNAL disk I/O once at boot, in the untouched BASIC65 state, then
@@ -276,9 +278,10 @@ Then install your own `$FFFE` IRQ.
   Mask bit 7 and OR in `(>IRQ_LINE) << 7`, as `lib/video_fcm.asm` does.
 - Hardware sprite X between Xemu and real hardware in H320 is NOT SETTLED: some projects needed
   a +16 px correction on hardware, others needed none, on the same MEGA65 core (none in H640
-  either way). `lib/hwsprite.asm` applies `HWS_REALHW_FIX` (default 16, `.weak`) when `$D60F`
-  bit 5 says real hardware; a project can set it to 0. Always check sprite placement on real
-  hardware. See MEGA65_NOTES "Hardware sprites".
+  either way). `lib/hwsprite.asm` applies `HWS_REALHW_FIX` when `$D60F` bit 5 says real
+  hardware: default 0 (`.weak`), since two H320 projects (ms-pacman-mega65, deluxepaint65)
+  were verified correct on hardware with 0; mega-simcity needed 16. Always check sprite
+  placement on real hardware. See MEGA65_NOTES "Hardware sprites".
 - The default `video_fcm` layout uses screen RAM at `$0800`, `$1000` and `$C800`, so the program
   must end below `$C800`.
 - `$D06B` is the 16-colour-sprite enable, not a charset register (some code mislabels it).
@@ -330,6 +333,8 @@ Then install your own `$FFFE` IRQ.
 - The CIA reverses the ports: `$DC00` = port 2, `$DC01` = port 1. The mouse's pots are
   `$D620`/`$D621` (port 1) and `$D622`/`$D623` (port 2).
 - `$D610` is the hardware key queue (ASCII). Write anything to dequeue. Skip `$FF`.
+  Flush it at start (it holds the keys typed to start the program), and dequeue keys no
+  handler wants: an unclaimed key at the head blocks every later one.
 - RTC (`$FFD7110`): everything is BCD, except that Xemu returns the month in binary. In the hour
   byte, bit 7 means 24-hour mode; otherwise bit 5 means PM. `lib/rtc.asm` deals with all of this.
 

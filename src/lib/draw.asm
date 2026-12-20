@@ -1,18 +1,19 @@
 ;=======================================================================================
 ; lib/draw.asm - drawing into the lib/video_fcm.asm back buffer (column-major FCM).
 ; Vertical runs are one DMA fill each (destination step 8 walks down a column of
-; chars), so filled rectangles and discs are fast; lines and outlines plot pixels.
+; chars), so filled rectangles and discs are fast; horizontal runs are a tight CPU
+; loop (one address calculation, then a byte a pixel); lines and outlines plot pixels.
 ;
 ; Arguments: draw_col = colour; draw_x0/draw_y0 (and draw_x1/draw_y1, draw_w/draw_h,
 ; draw_r) as noted. x is a word (0-319), y a byte (0..FB_H-1). Everything is clipped.
 ;   draw_plot      pixel at x0,y0
+;   draw_peek      A = colour of the pixel at x0,y0 (carry set: off the buffer)
 ;   draw_vline     x0, y0, height draw_h
-;   draw_hline     x0, y0, width draw_w
+;   draw_hline     x0, y0, width draw_w (x0 may be negative: a signed word)
 ;   draw_rect      outline of x0,y0,w,h          draw_fill  filled x0,y0,w,h
 ;   draw_line      x0,y0 to x1,y1 (Bresenham)
 ;   draw_circle    outline, centre x0,y0, radius draw_r    draw_disc  filled
-; For flood fill, polygons, ellipses and gradients see m65-fcm/src (row-major there:
-; only its plot/get_pixel address maths needs changing).
+; Flood fill, ellipses, polygons and gradients: lib/draw_shapes.asm.
 ;=======================================================================================
 
 draw_col:       .byte 1
@@ -95,6 +96,14 @@ draw_plot:
         sta [ptr0],z
 +       rts
 
+; A = colour at x0,y0, carry clear; carry set when x0,y0 is off the buffer
+draw_peek:
+        jsr l_draw_addr
+        bcs +
+        ldz #0
+        lda [ptr0],z
++       rts
+
 draw_vline:
         lda draw_h
         beq l_dv_out
@@ -142,27 +151,108 @@ l_dv_dst:
         .byte 0
         .word 0
 
+; One address calculation, then a byte a pixel along the row: within a char the next
+; pixel is the next byte, then the row goes on FB_COL_BYTES further (the next column of
+; chars). x0 is signed (a span starting left of the buffer is cut); x0 and w unchanged.
 draw_hline:
+        lda draw_y0
+        cmp #FB_H
+        bcs l_dh_out
         lda draw_x0
-        pha
+        sta l_dh_x
         lda draw_x0+1
-        pha
+        sta l_dh_x+1
         lda draw_w
         sta tmp6
         lda draw_w+1
         sta tmp6+1
--       lda tmp6
+        bit l_dh_x+1                    ; x < 0: cut the part left of the buffer
+        bpl l_dh_pos
+        clc
+        lda tmp6
+        adc l_dh_x
+        sta tmp6
+        lda tmp6+1
+        adc l_dh_x+1
+        sta tmp6+1
+        bmi l_dh_out
+        lda #0
+        sta l_dh_x
+        sta l_dh_x+1
+l_dh_pos:
+        lda tmp6
         ora tmp6+1
-        beq +
-        jsr draw_plot
-        jsr l_draw_incx
-        dew tmp6
-        bra -
-+       pla
+        beq l_dh_out
+        lda l_dh_x+1                    ; x >= FB_W: nothing
+        cmp #>FB_W
+        bcc l_dh_in
+        bne l_dh_out
+        lda l_dh_x
+        cmp #<FB_W
+        bcs l_dh_out
+l_dh_in:
+        sec                             ; room = FB_W - x; w = min(w, room)
+        lda #<FB_W
+        sbc l_dh_x
+        sta tmp5
+        lda #>FB_W
+        sbc l_dh_x+1
+        sta tmp5+1
+        lda tmp6+1
+        cmp tmp5+1
+        bcc l_dh_go
+        bne l_dh_cut
+        lda tmp6
+        cmp tmp5
+        bcc l_dh_go
+l_dh_cut:
+        lda tmp5
+        sta tmp6
+        lda tmp5+1
+        sta tmp6+1
+l_dh_go:
+        lda draw_x0                     ; ptr0 = the char row holding x (x & ~7)
+        pha
+        lda draw_x0+1
+        pha
+        lda l_dh_x
+        and #$f8
+        sta draw_x0
+        lda l_dh_x+1
+        sta draw_x0+1
+        jsr l_draw_addr
+        pla
         sta draw_x0+1
         pla
         sta draw_x0
+        lda l_dh_x
+        and #7
+        taz
+        ldx tmp6                        ; count: X low, tmp6+1 high (+1 unless X = 0)
+        beq +
+        inc tmp6+1
++       lda draw_col
+l_dh_loop:
+        sta [ptr0],z
+        inz
+        cpz #8
+        bne +
+        ldz #0                          ; next column of chars
+        clc
+        lda ptr0
+        adc #<FB_COL_BYTES
+        sta ptr0
+        lda ptr0+1
+        adc #>FB_COL_BYTES
+        sta ptr0+1
+        lda draw_col
++       dex
+        bne l_dh_loop
+        dec tmp6+1
+        bne l_dh_loop
+l_dh_out:
         rts
+l_dh_x:         .word 0
 
 ; filled rectangle: one vertical DMA run per column
 draw_fill:
