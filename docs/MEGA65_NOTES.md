@@ -244,6 +244,7 @@ Dan Sanderson's recommended default model:
   offset `$45200`, and `$8000-$BFFF` plus `$E000-$FFFF` with offset `$30000`.
 - MAP freezes IRQ and NMI until EOM (the I flag is untouched). Always finish with EOM, and only after the last MAP of a sequence. Never run MAP code from a block the new map removes.
 - **Unmapped is not offset 0.** An unmapped block falls through to the legacy banking (`$00/$01`, `$D030`, ROMs, I/O). A block mapped with offset 0 is plain RAM, ignoring all of that: even `$0000/$0001` become RAM.
+- **The CPU port `$00/$01` is at physical `$0000000/$0000001`**, not at CPU address 0/1 (`gs4510.vhdl`). A flat `[zp],Z` pointer to 0/1, or another block MAPped onto physical 0, reaches the port too (MAP block 0 on: RAM). The DMAgic never sees it. Reading `$01` gives the data latch as written, whatever the DDR.
 - **Beyond 1 MB:** issue MAP twice. The first MAP, with X = `$0F` / Z = `$0F`, sets the megabyte byte from A (MAPLO) / Y (MAPHI). The second MAP sets the enables and the offset. The megabyte takes effect right after the first MAP, so the running code must not disappear in between. For example, `$FF80000` to `$4000`: `lda #$FF / ldx #$0F / ldy #$FF / ldz #$0F / map / lda #$C0 / ldx #$C7 / ldy #$C0 / ldz #$17 / map / eom`.
 - You can't read MAP back with an instruction: use the hypervisor `hyppo_get_mapping` or the Matrix Mode monitor. The BASIC `MONITOR` shows the CPU's mapped view; the Matrix monitor shows real memory.
 
@@ -273,6 +274,7 @@ Dan Sanderson's recommended default model:
 - `inw`/`dew`/`asw` work on the base page only.
 - There is no `lda abs,z`, `cpx abs,x`, `cpy abs,x` or `ldx abs,x`.
 - 32-bit indirect: `lda [zp],z` / `sta [zp],z` with a 28-bit address in 4 base-page bytes reaches all chip RAM and attic. Set Z (`ldz #0`) before each one. Keep IRQs off if an IRQ handler might change Z [?].
+- A pointer at base-page `$FF` (or `$FD`-`$FF` for `[zp],z`) takes its later bytes from the **next page**: `gs4510.vhdl` fetches them at `B:zp + 1` as a 16-bit address for `(zp),y`, `(zp),z` and `[zp],z`, and `inw`/`dew` at `$FF` change the next page's first byte too. Xemu wraps inside the base page. Don't put pointers there.
 - `ldx #n-1 / ... / dex / bpl` handles at most 128 bytes. Count up (`inx / cpx #n / bne`) for longer blocks.
 - An `asl`/`tax` index wraps past 127 entries: use separate lo/hi tables.
 - Multi-byte `adc`/`sbc`/`rol`/`ror` loops: count with `dey`/`dex`, never a compare, which changes carry.
@@ -349,6 +351,7 @@ The multiplier's output is live: `MULTOUT` changes as soon as an input does. To 
 ### General
 
 - Unlock with `$47`, `$53` to `$D02F`. Turn hot registers off (`$D05D` bit 7) so C64-style writes (`$D011`, `$D016`, `$D018`) don't undo your layout.
+- The I/O mode changes only which registers the CPU sees, never the display (`viciv.vhdl` uses `viciii_iomode` for the I/O map alone): relocking with `$D02F` leaves an FCM or 16-bit-character screen as it is.
 - `$D012` holds raster bits 0-7; bit 8 is `$D011` bit 7. **Never copy `$D011` bit 7 back**: reading it gives the beam's bit 8, but writing it sets the raster-compare bit 8. A read-modify-write (even TSB/TRB) while the beam is below line 256 moves the IRQ to a line that doesn't exist, and it never fires again. Mask bit 7 and OR in `(>IRQ_LINE) << 7`.
 - `TEXTXPOS` and the side border are in H640 units (2 per H320 pixel). A black line at the top: TEXTYPOS hardcoded while TBDRPOS differed; copy TBDRPOS into TEXTYPOS.
 - `$D031` holds the column/row mode. Writing it resets the sprite pointer (`$D06C-$D06E`).
@@ -402,11 +405,15 @@ The multiplier's output is live: `MULTOUT` changes as soon as an input does. To 
 - ROM font A has the ASCII glyphs `{ } [ ] _ | \ ~`. The C64 upper-case font is at `$29000` in the ROM image, lower case at `$29800`.
 - BASIC65's default sprite pointer table is at screen + `$7F8`.
 - NCM (16 colours per char, 16 px wide chars): coarse and fine scroll work. Circles in 640-wide modes aren't aspect-corrected (the book).
+- **Hardware sprite collision IRQs:** while `$D01E`/`$D01F` hold a bit, the core sets `$D019` bit 2 / bit 1 again on every clock (`viciv.vhdl`). Read the collision register first, then acknowledge `$D019`, or the IRQ comes straight back.
 
 ### RRB (raster rewrite buffer) soft sprites
 
 - 40-column screen with CHR16 + FCLRLO + FCLRHI (`$D054`). Each cell is 2 screen bytes + 2 colour bytes.
 - Each row: the background cells, then overlay cells. Each soft-sprite row is `GOTOX x` (with the transparent-overlay flag) followed by its tiles. End every row with `GOTOX right edge` plus a blank tile.
+- A GOTOX can put the rest of its row in front of or behind the hardware sprites (`viciv.vhdl` `force_chars_foreground/background`): colour byte 0 bit 2 forces foreground, bit 6 (the flip-X bit) forces background.
+- **Alpha characters and sprite priority:** with alpha blending (`$D054` bit 7, colour RAM bit 13), only an FCM pixel weight of `$80` or more (an NCM nybble with bit 3 set) counts as foreground (`viciv.vhdl`): a sprite behind the text shows through fainter pixels and doesn't collide with them.
+- **Flipping a trimmed glyph** (`viciv.vhdl` PaintFullColourFetch): the core reads the row backwards and paints the first *width* pixels, so a trimmed, flipped glyph shows the glyph's right-hand end (flipped pixel x = FCM byte 7 - x, NCM pixel 15 - x). Xemu flips within the trimmed width instead, so the two differ for trimmed RRB objects.
 - The visible 2 KB colour window limits a row to 80 bytes (6 sprite rows plus the terminator in a 40-column layout).
 - Restore each row before appending overlays every frame.
 - **[Xemu] Empty slots: GOTOX to the right border (320), not past it.** Xemu draws nothing past the right border, but it fills the gap between the border and a GOTOX target further right with a blue stripe drawn over the border (8 px for GOTOX 328, wider the further it goes). mega65-emu doesn't. `lib/video/rrb.asm` uses 320; the slot's blank characters are see-through, so drawing them over the last column changes nothing.
@@ -502,9 +509,9 @@ The multiplier's output is live: `MULTOUT` changes as soon as an input does. To 
 - The keyboard matrix needs `$DC02 = $FF`, `$DC03 = 0` after the 40 MHz switch, or it returns the last row written.
 - **A joystick in port 1 types phantom keys:** it pulls the keyboard's row lines (`$DC01`) low, so every column scan sees its bits as pressed keys. Read port 1 with no column selected and mask those rows out of the scan (`lib/input/input.asm` `joy_key_mask`, from the mega65-smb3 port).
 - The function keys are in column 0 of the matrix: F7 row 3, F1 row 4, F3 row 5, F5 row 6 (`lib/input/input.asm` `KEY_F1` ... in `key_extra` / `key_new`).
-- `$D610` is the hardware key queue (ASCII-like): 0 = empty; skip `$FF`; write anything to dequeue. It gives `{ } [ ] _ | \ ~` as printed. Function keys are `$F1/$F3/$F5/$F7` (not C64 PETSCII `$85-$88`).
+- `$D610` is the hardware key queue (ASCII-like): 0 = empty; skip `$FF`; write anything to dequeue. It gives `{ } [ ] _ | \ ~` as printed. Function keys are `$F1/$F3/$F5/$F7` (not C64 PETSCII `$85-$88`). A read-modify-write such as `INC $D610` writes it once and dequeues one key: the CPU writes the old value first (the C64 dummy write) only for `$D019`, where `INC $D019` acknowledges the VIC IRQ (`gs4510.vhdl`).
 - `$D619` injects a PETSCII key (automation from tests or BASIC) [Xemu].
-- `$D611` is the modifiers held now: bit 0 right shift, 1 left shift, 2 CTRL, 3 MEGA, 4 ALT, 5 NO SCROLL, 6 CAPS LOCK. `$D60A` bits 0-6 are the same for the event at the top of the queue. (Book, appendix F.)
+- `$D611` is the modifiers held now: bit 0 left shift, 1 right shift, 2 CTRL, 3 MEGA, 4 ALT, 5 NO SCROLL, 6 CAPS LOCK (`matrix_to_ascii.vhdl`: bit 0 is key 15, LEFT/LOCK SHIFT, as `c65uart.vhdl` documents it; the book's appendix F has the two shifts the other way round). Bit 7 reads and writes MDISABLE: set, the modifiers don't change the characters in the queue (every key from the plain table). `$D60A` bits 0-6 are the same for the event at the top of the queue.
 - **Flush `$D610` at start, and drop keys nobody reads.** The queue still holds what was typed to start the program (`RUN"..."`, or an emulator's autoload text), and it is a queue: a key that no handler recognises stays at its head and blocks every later key. deluxepaint65's shortcuts all looked dead in mega65-emu because an `r` from the autoload text sat there. Empty it at boot (`lib/input/keyboard.asm` `key_flush`), and in a loop where each handler takes only its own keys, dequeue the head key if it is still the one every handler was offered on the previous pass.
 - The CTRL combinations collide with other keys in `$D610`: CTRL+C = RUN/STOP `$03`, CTRL+S = HOME `$13`, CTRL+T = DEL `$14`, CTRL+Q = cursor down `$11`, CTRL+I = TAB `$09`. Tell them apart with the modifiers.
 - CTRL+cursor right and down send `$9D` and `$91`, the same as cursor left and up.
@@ -536,8 +543,9 @@ The multiplier's output is live: `MULTOUT` changes as soon as an input does. To 
 - **readdir** (`$14`): X = the descriptor opendir (`$12`) returned in A, Y = the page the 87-byte entry goes to (below `$80`). It doesn't use the transfer area. The entry: long name at +0 (not terminated; its length at +`$40`), 8.3 name at +`$41` (11 bytes, space padded), first cluster at +`$4E`, size at +`$52`, attributes at +`$56` (`$10` folder, `$08` volume label). Subfolders list `.` and `..` as well.
 - **chdir** (`$0C`) and **openfile** (`$18`) act on the entry readdir or findfile found last, not on the setname name. Xemu's `-hdosvirt` chdir goes by the setname name instead, so set both. [Xemu]
 - Keep the folder open until the file has been read: closing it first leaves HYPPO with no current file (`$89`). readfile (`$1A`) puts up to 512 bytes at `$FFD6E00` (`$D689` bit 7 set shows the SD buffer there), X/Y = the count. Read up to the size in the entry: end-of-file answers differ between HYPPO versions.
-- **HYPPO can't write files** (writefile and mkfile are unimplemented). To save to the card, write the FAT32 sectors yourself through the SD controller (`$D680`: `$57` opens the write gate, `$03` writes the sector numbered at `$D681-$D684`), as MegaNet's `client-src/sdwrite.asm` does.
+- **Don't rely on HYPPO to write files.** The current mega65-core source has mkfile (`$1E`: a new file of `$ZZYYXX` bytes allocated in one run, so a D81 made this way can be mounted; `$8D` "file exists" if it is there already) and writefile, but older HYPPO releases left them unimplemented. To save to the card on any core, write the FAT32 sectors yourself through the SD controller (`$D680`: `$57` opens the write gate, `$03` writes the sector numbered at `$D681-$D684`), as MegaNet's `client-src/sdwrite.asm` does. The gate is good for one write within 40000 ticks of the fixed 40.5 MHz clock (about 1 ms, `sdcardio.vhdl`), so issue `$03` straight after `$57`; at 1 MHz that is only about 1000 CPU cycles.
 - Xemu's virtual HDOS makes up 8.3 names (`LONG GAM.D81`); a FAT card has `LONGGA~1.D81`. [Xemu]
+- readdir gives the entries in the folder's order on the card (the order they were written), not sorted: sort them yourself for a menu. Deleted entries and LFN pieces don't appear; skip a volume label (attribute ``) in case it does (this emulator leaves it out).
 
 ### Reading and writing files
 
@@ -574,6 +582,8 @@ The multiplier's output is live: `MULTOUT` changes as soon as an input does. To 
 - With one assembly (shared labels), data both overlays use has to be resident, and a script that lists identifiers in one overlay's files naming labels defined in the other's (Lightsource's `private/tools/ovl_check.py`) catches what the assembler can't; the template's `private/tools/ovl_check.py` reads the layout from `main.asm` and checks every pair of overlays. Resident routines the second overlay calls mustn't use the first's labels either (`ovl_check.py --resident` lists those references to read by hand).
 - **An overlay's variables don't survive a plain reload.** When resident code loads another overlay and then reloads the caller's fresh from attic (no write-back), every variable the caller changed since its image was last stored is back to its old value. Keep anything needed across such a call resident.
 - **`ldq` loads X and Y too** (Q is A, X, Y, Z), so a `#MOVQ`-style macro between setting an index register and using it destroys it: set X and Y after the Q moves.
+- **A Q access takes its four bytes at address+0..3 with a 16-bit add** (`gs4510.vhdl` LoadTarget32/StoreTarget32): a base-page `ldq $FF` reads `$xxFF`-`$(xx+1)02`, carrying into the next page rather than wrapping to `$xx00` as 8-bit base-page pointers do. A flat `ldq [zp],z` keeps the upper 12 address bits, so it wraps inside its 64 KB bank (`$xFFFF` -> `$x0000`).
+- **`PHP` always stacks bits 4 and 5 set** (`gs4510.vhdl` mcStoreP), also with a 16-bit stack (E clear), so `php / pla` can't tell you E.
 - **Text past the window's end:** an overlay's file can go on past the window (`.fill OVL_END - *` then the data, or a `.section` in the source collected there by `.dsection`). `ovl_load` copies only the window, so the rest stays in attic, and the overlay DMAs the piece it needs into a small buffer. Lightsource's modeller help lines and parser error messages (about 1.2 KB) live this way; keep the pointer table in the window, pointing at the logical addresses past `OVL_END`, and subtract `OVL_BASE` for the attic offset.
 
 ---
@@ -594,12 +604,13 @@ The multiplier's output is live: `MULTOUT` changes as soon as an input does. To 
 | `$D6E1` | CTRL2. Pulse the TX state machine reset with `$03`, `$00`. Bit 5 = a frame is waiting. RX rotate (next frame): `$01` then `$03`. |
 | `$D6E2/$D6E3` | TX length LSB/MSB |
 | `$D6E4` | Command: `$01` = transmit |
-| `$D6E5` | CTRL3: bit 0 NOPROM (1 = not promiscuous), bit 4 broadcast (keep on for ARP), bit 5 multicast, bits 2-3 TX phase, bits 6-7 RX phase delay [?] |
+| `$D6E5` | CTRL3: bit 0 NOPROM (1 = not promiscuous), bit 4 broadcast (keep on for ARP), bit 5 multicast, bits 2-3 TX phase, bits 6-7 RX phase delay. `$35` at power-on (ethernet.vhdl signal defaults; HYPPO doesn't write it), so broadcasts get through without setting it [core] |
 | `$D6E9` | MAC address |
 | `$FFDE800` | TX/RX buffer |
 
 - Transmit: wait for `$D6E0` bit 7, write the length, make sure `$D6E0` = `$03`, write `$01` to `$D6E4`.
 - Receive buffer: +0 = length LSB; +1 bits 0-3 = length MSB, bit 4 multicast, bit 5 broadcast, bit 6 unicast to us, bit 7 CRC error. The frame starts at `$FFDE802`.
+- How the core classifies a frame (ethernet.vhdl): multicast = bit 0 of the first destination byte, so a broadcast is flagged multicast too (bits 4 and 5 both set); broadcast = all six bytes `$FF`; "to us" = all six bytes equal to `$D6E9`. A frame is kept if (multicast and bit 5) or (broadcast and bit 4) or "to us" or NOPROM is off, so with multicast on, broadcasts get through even with bit 4 off. [core]
 
 ---
 
