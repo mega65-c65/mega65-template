@@ -31,8 +31,8 @@
 ; first leaves HYPPO with no current file, error $89). sd_load reads up to the size in
 ; the entry, because HYPPO's end-of-file answers differ between versions.
 ;
-; HYPPO only reads files. Writing one means writing the card's sectors and its FAT
-; yourself (the SD controller at $D680; MegaNet's client-src/sdwrite.asm does it).
+; HYPPO only reads files. lib/files/sdwrite.asm writes new ones (the card's sectors and
+; its FAT, through the SD controller at $D680).
 ; In Xemu, run with -hdosvirt -hdosdir <dir> so the calls see a host folder. Xemu's
 ; virtual chdir goes by the setname name rather than the entry (sd_chdir sets both), and
 ; its 8.3 names are made up ("LONG GAM.D81", not "LONGGA~1.D81" as on a FAT card).

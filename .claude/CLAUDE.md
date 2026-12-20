@@ -41,8 +41,9 @@ first commit, so `private/`, `target/` and generated files stay out of the proje
   - code overlays swapped in from attic, with calls between them (`overlay`; `OVERLAYS=` in
     `build.bat`), for programs bigger than chip RAM;
   - file save/load after the takeover (`kfile`: high scores, save games);
-  - SD card folders and files through HYPPO, read only (`sdfile`: list, walk a path, load to
-    chip RAM or attic);
+  - SD card folders and files through HYPPO (`sdfile`: list, walk a path, load to chip RAM
+    or attic), and writing new files to the card (`sdwrite`: raw FAT32 sector writes, as
+    HYPPO can't);
   - joystick, typed keys (`keyboard`), 1351 mouse;
   - Full Colour framebuffers, palette fades and rainbow colour cycles;
   - FCM text at any pixel position (`fcm_text`), a background cache in attic (`fcm_cache`),
