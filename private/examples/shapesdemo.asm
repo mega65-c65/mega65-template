@@ -1,5 +1,5 @@
 ;=======================================================================================
-; private/examples/shapesdemo.asm - lib/draw_shapes.asm test: palette ramps and
+; private/examples/shapesdemo.asm - lib/draw/draw_shapes.asm test: palette ramps and
 ; gradients (vertical and horizontal), ellipse outlines flood-filled from inside (a
 ; leak would flood the screen), a filled tall ellipse and circle, a star outline
 ; flood-filled, a concave U and a crossing pentagram filled (even-odd: the pentagram's
@@ -11,7 +11,7 @@
 ;=======================================================================================
         .cpu "45gs02"
         .include "platform.asm"
-        .include "lib/zp.asm"
+        .include "lib/core/zp.asm"
         .include "zp.asm"
         * = $2001
         .word (+), 2026
@@ -220,8 +220,8 @@ tri:    #V -30, 132
         #V 30, 162
         #V -30, 196
 
-        .include "lib/system.asm"
-        .include "lib/dma.asm"
-        .include "lib/video_fcm.asm"
-        .include "lib/draw.asm"
-        .include "lib/draw_shapes.asm"
+        .include "lib/core/system.asm"
+        .include "lib/core/dma.asm"
+        .include "lib/video/video_fcm.asm"
+        .include "lib/draw/draw.asm"
+        .include "lib/draw/draw_shapes.asm"

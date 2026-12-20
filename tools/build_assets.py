@@ -5,8 +5,8 @@ A starting point; replace the layout with the project's own. It reads:
                                                  in sprite-id order
 and writes:
   src/gen/palette.asm    the 256 colours (entries 0-15 fixed, art from ART_FIRST)
-  src/gen/sprites.asm    SPR_<name> ids and the sprite boxes (copy into lib/blit.asm spr_*)
-  src/gen/manifest.asm   the packed files and their attic addresses (lib/manifest.asm)
+  src/gen/sprites.asm    SPR_<name> ids and the sprite boxes (copy into lib/draw/blit.asm spr_*)
+  src/gen/manifest.asm   the packed files and their attic addresses (lib/files/manifest.asm)
   target/assets/*        the packed files, and files.txt for build.bat
 Edit the PNG freely, but keep the cell grid and the order (sprites.txt).
 """
@@ -17,7 +17,7 @@ import m65assets as m
 SPRITE_DIR = os.path.join(m.SRC_ASSETS, 'sprites')
 FIXED = [(0, 0, 0), (255, 255, 255)]    # entries 0-15: UI colours the code refers to
 ART_FIRST = 16
-ATTIC_SPRITES = 0x8000000               # copy to chip RAM (lib/blit.asm SPR_BASE) at boot
+ATTIC_SPRITES = 0x8000000               # copy to chip RAM (lib/draw/blit.asm SPR_BASE) at boot
 
 
 def build():

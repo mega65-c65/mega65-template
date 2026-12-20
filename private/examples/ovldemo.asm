@@ -1,5 +1,5 @@
 ;=======================================================================================
-; ovldemo.asm - lib/overlay.asm test: copy over src/main.asm, set OVERLAYS=0 1 2 3 4 5 6 7
+; ovldemo.asm - lib/core/overlay.asm test: copy over src/main.asm, set OVERLAYS=0 1 2 3 4 5 6 7
 ; 8 9 a in build.bat, build, then
 ;   python private\tools\xemu_run.py shot.png wait:4 peek:ov_res:12 peek:ov_done:1
 ; Expect ov_done = $5A and ov_res = 01 0c 02 0e 03 10 03 aa ff 00 a0 00 (tested in Xemu):
@@ -15,7 +15,7 @@
         .cpu "45gs02"
 
         .include "platform.asm"
-        .include "lib/zp.asm"
+        .include "lib/core/zp.asm"
         .include "zp.asm"
 
 OVL_COUNT       = 11
@@ -89,10 +89,10 @@ start:
 -       inc BORDERCOL
         bra -
 
-        .include "lib/system.asm"
-        .include "lib/dma.asm"
-        .include "lib/loader.asm"
-        .include "lib/overlay.asm"
+        .include "lib/core/system.asm"
+        .include "lib/core/dma.asm"
+        .include "lib/files/loader.asm"
+        .include "lib/core/overlay.asm"
         .send res
 
 ; ---- overlay 0: calls overlay 1 three times --------------------------------------------

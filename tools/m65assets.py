@@ -4,11 +4,11 @@ layout (which sheets, palette entries, attic addresses).
 
   sheet_load / sheet_save   an RGBA PNG of w x h cells <-> sprites as RGB rows (None = transparent)
   quantize                  every art colour -> one of `count` palette entries
-  encode_blit               sprites -> lib/blit.asm format (column-major, 512 bytes each) + boxes
-  encode_hws16              16 px wide sprite rows -> lib/hwsprite.asm 16-colour format
-  write_parts               data -> files packed for lib/unpack.asm (2-byte PRG header)
+  encode_blit               sprites -> lib/draw/blit.asm format (column-major, 512 bytes each) + boxes
+  encode_hws16              16 px wide sprite rows -> lib/video/hwsprite.asm 16-colour format
+  write_parts               data -> files packed for lib/files/unpack.asm (2-byte PRG header)
   write_palette / write_manifest / write_boxes / write_gen   src/gen/*.asm
-Pixels with alpha < 128 are transparent. Palette tables are raw r/g/b (lib/palette.asm
+Pixels with alpha < 128 are transparent. Palette tables are raw r/g/b (lib/video/palette.asm
 nibble-swaps them for the VIC-IV).
 """
 import os
@@ -128,7 +128,7 @@ def encode_hws16(rows, lookup, x0=0):
 # ---- output files -------------------------------------------------------------------
 
 def write_parts(prefix, data, part_size=0xF000, assets=ASSETS):
-    """split data into loadable files packed for lib/unpack.asm (2-byte PRG header)
+    """split data into loadable files packed for lib/files/unpack.asm (2-byte PRG header)
     -> [(name, offset, unpacked length)]; part_size < 64 KB (it unpacks into one bank)"""
     os.makedirs(assets, exist_ok=True)
     parts = []
@@ -156,7 +156,7 @@ def write_gen(name, lines, what, gen=GEN):
 
 
 def write_palette(colours, label='palette_rgb'):
-    """256 colours -> r, g, b tables of 256 (lib/palette.asm pal_src)"""
+    """256 colours -> r, g, b tables of 256 (lib/video/palette.asm pal_src)"""
     colours = list(colours) + [(0, 0, 0)] * (256 - len(colours))
     lines = [label + ':']
     for ch in range(3):
@@ -166,7 +166,7 @@ def write_palette(colours, label='palette_rgb'):
 
 def write_boxes(name, ids, boxes, extra=(), prefix='SPR_', labels=('sprite_x0', 'sprite_x1', 'sprite_y0', 'sprite_y1')):
     """sprite ids (names in order) and their boxes -> src/gen/<name>. Copy the boxes into
-    lib/blit.asm's spr_x0/x1/y0/y1 at boot."""
+    lib/draw/blit.asm's spr_x0/x1/y0/y1 at boot."""
     lines = ['%s%-22s= %d' % (prefix, n, i) for i, n in enumerate(ids)]
     lines += list(extra) + ['']
     for k, label in enumerate(labels):
@@ -176,7 +176,7 @@ def write_boxes(name, ids, boxes, extra=(), prefix='SPR_', labels=('sprite_x0', 
 
 def write_manifest(files, extra=(), assets=ASSETS):
     """files: [(disk name, attic address, unpacked length)] -> src/gen/manifest.asm, for a
-    boot loop calling lib/unpack.asm load_packed_to_attic, and target/assets/files.txt
+    boot loop calling lib/files/unpack.asm load_packed_to_attic, and target/assets/files.txt
     for build.bat to write to the D81"""
     lines = ['asset_count = %d' % len(files)] + list(extra)
     lines += ['asset_name_len: .byte ' + ','.join(str(len(n)) for n, _, _ in files)]

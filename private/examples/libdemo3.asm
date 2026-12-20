@@ -11,7 +11,7 @@
 ;=======================================================================================
         .cpu "45gs02"
         .include "platform.asm"
-        .include "lib/zp.asm"
+        .include "lib/core/zp.asm"
         .include "zp.asm"
         * = $2001
         .word (+), 2026
@@ -266,14 +266,14 @@ unpacked:       .fill 306
 font8:          .fill 512
 FTEXT_FONT      = font8
 
-        .include "lib/system.asm"
-        .include "lib/dma.asm"
-        .include "lib/input.asm"
-        .include "lib/video_fcm.asm"
-        .include "lib/draw.asm"
-        .include "lib/blit.asm"
-        .include "lib/sprite_touch.asm"
-        .include "lib/fcm_text.asm"
-        .include "lib/fcm_cache.asm"
-        .include "lib/loader.asm"
-        .include "lib/unpack.asm"
+        .include "lib/core/system.asm"
+        .include "lib/core/dma.asm"
+        .include "lib/input/input.asm"
+        .include "lib/video/video_fcm.asm"
+        .include "lib/draw/draw.asm"
+        .include "lib/draw/blit.asm"
+        .include "lib/draw/sprite_touch.asm"
+        .include "lib/draw/fcm_text.asm"
+        .include "lib/draw/fcm_cache.asm"
+        .include "lib/files/loader.asm"
+        .include "lib/files/unpack.asm"

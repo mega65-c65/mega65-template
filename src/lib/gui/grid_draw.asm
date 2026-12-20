@@ -2,7 +2,7 @@
 ; lib/gui/grid_draw.asm - the GK_GRID gadget itself (grid.asm has the resource slots and the
 ; entry points): clearing a new one's cells, S.CELLS, drawing it and clicks on it. grid.asm
 ; includes it, unless GUI_GRID_FAR: then the project assembles it in overlay GUI_GRID_OVL and
-; grid.asm's entry points reach it with #FAR (lib/overlay.asm; the overlay's variables
+; grid.asm's entry points reach it with #FAR (lib/core/overlay.asm; the overlay's variables
 ; survive that), keeping these 800 bytes out of the resident part.
 ;=======================================================================================
 

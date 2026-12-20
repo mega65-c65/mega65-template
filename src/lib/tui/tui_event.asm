@@ -1,6 +1,6 @@
 ;=======================================================================================
 ; lib/tui/tui_event.asm - one event stream for keyboard and mouse, the mouse pointer and the
-; text cursor. Needs lib/mouse.asm, lib/hwsprite.asm, lib/system.asm (frame IRQ).
+; text cursor. Needs lib/input/mouse.asm, lib/video/hwsprite.asm, lib/core/system.asm (frame IRQ).
 ; Define MOUSE_MAX_X = 319 and MOUSE_MAX_Y = 199 (the defaults), or MOUSE_MAX_Y = 399 with
 ; TUI_ROWS = 50: a cell is then 4 x 8 mouse counts either way, row = mouse_y / 8.
 ;

@@ -31,12 +31,12 @@
 ;   sid      SID sound effects and a music sequencer
 ;   rtc      real-time clock
 ;   math     hardware multiply / divide, random numbers
-;   fixed    16.16 fixed point on the Q register (+ lib/fixed_zp.asm in zp.asm)
+;   fixed    16.16 fixed point on the Q register (+ lib/core/fixed_zp.asm in zp.asm)
 ;=======================================================================================
         .cpu "45gs02"
 
         .include "platform.asm"
-        .include "lib/zp.asm"
+        .include "lib/core/zp.asm"
         .include "zp.asm"
 
         * = $2001                       ; BASIC stub: BANK 0 : SYS 8210
@@ -51,7 +51,7 @@
         * = $2012
 entry:
         cld
-        ; disk loading goes here, while the KERNAL still works (lib/loader.asm), e.g.
+        ; disk loading goes here, while the KERNAL still works (lib/files/loader.asm), e.g.
         ;   lda #<$0000 / sta ld_attic ... / lda #len / ldx #<name / ldy #>name
         ;   jsr load_to_attic / bcs error
 
@@ -68,9 +68,9 @@ main_loop:
         inc BORDERCOL
         bra main_loop
 
-        .include "lib/system.asm"
-        .include "lib/dma.asm"
-        .include "lib/input.asm"
+        .include "lib/core/system.asm"
+        .include "lib/core/dma.asm"
+        .include "lib/input/input.asm"
 
         ; the modules' buffers (for one, the TUI's ".section bss"): in the program file, zero-filled
         .dsection bss

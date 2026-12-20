@@ -6,7 +6,7 @@ REM BASIC program (10 RUN "PROJECT", from tools\autoboot.py): Xemu -autoload run
 REM file and a real MEGA65 runs AUTOBOOT.C65 at power-on, so both start the game, which is
 REM on the disk only once.
 set PROJECT=mega-project
-REM Overlays (lib/overlay.asm): their numbers in hex, e.g. set OVERLAYS=0 1 2. Empty: one
+REM Overlays (lib/core/overlay.asm): their numbers in hex, e.g. set OVERLAYS=0 1 2. Empty: one
 REM plain program. With overlays, main.asm is laid out in sections (res, ovl0, ovl1, ...;
 REM src/lib/README.md, "Overlays") and each one becomes its own file on the disk.
 set OVERLAYS=

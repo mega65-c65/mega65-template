@@ -13,8 +13,8 @@
         .cpu "45gs02"
 
         .include "platform.asm"
-        .include "lib/zp.asm"
-        .virtual LIB_ZP_END             ; (src/zp.asm's job in a project: lib/fcm640's own)
+        .include "lib/core/zp.asm"
+        .virtual LIB_ZP_END             ; (src/zp.asm's job in a project: lib/video/fcm640's own)
 f640_ptr:       .dword ?
 f640_pal_r:     .word ?
 f640_pal_g:     .word ?
@@ -31,7 +31,7 @@ F640_NCM        = GD_NCM
         .if GD_ROWS == 25 && !GD_NCM
 F640_BUF0       = $20000                ; the framebuffer: the ROM area (rom_unprotect)
 F640_BUF1       = $40000
-        .endif                          ; (otherwise lib/fcm640's defaults)
+        .endif                          ; (otherwise lib/video/fcm640's defaults)
 MOUSE_MAX_X     = 639
 MOUSE_MAX_Y     = GD_ROWS * 8 - 1
 GD_EXTRA        = GD_ROWS == 50 ? 80 : 0        ; 640x400: the window this much taller
@@ -281,14 +281,14 @@ l_rows_lo:      .byte <l_row0, <l_row1, <l_row2, <l_row3
 l_rows_hi:      .byte >l_row0, >l_row1, >l_row2, >l_row3
 L_NROWS         = 4
 
-        .include "lib/system.asm"
-        .include "lib/dma.asm"
-        .include "lib/fcm640.asm"
-        .include "lib/draw640.asm"
-        .include "lib/font8.asm"
-        .include "lib/keyboard.asm"
-        .include "lib/mouse.asm"
-        .include "lib/hwsprite.asm"
+        .include "lib/core/system.asm"
+        .include "lib/core/dma.asm"
+        .include "lib/video/fcm640.asm"
+        .include "lib/draw/draw640.asm"
+        .include "lib/draw/font8.asm"
+        .include "lib/input/keyboard.asm"
+        .include "lib/input/mouse.asm"
+        .include "lib/video/hwsprite.asm"
         .include "lib/gui/gui.asm"
         .include "lib/gui/grid.asm"
 

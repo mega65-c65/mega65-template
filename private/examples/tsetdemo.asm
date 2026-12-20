@@ -1,5 +1,5 @@
 ;=======================================================================================
-; private/examples/tsetdemo.asm - lib/tileset.asm test (MCTS tilesets).
+; private/examples/tsetdemo.asm - lib/files/tileset.asm test (MCTS tilesets).
 ;
 ; Boot: load_to_attic puts "TILESET" (an MCTS file, e.g. from tools/mcts.py) at
 ; TSET_ATTIC. Then #TAKEOVER, video_fcm, tset_open, tset_palette, and every tile with
@@ -17,7 +17,7 @@
 ;=======================================================================================
         .cpu "45gs02"
         .include "platform.asm"
-        .include "lib/zp.asm"
+        .include "lib/core/zp.asm"
         .include "zp.asm"
         * = $2001
         .word (+), 2026
@@ -228,8 +228,8 @@ rowh:           .byte 0
 trow:           .byte 0
 tcol:           .byte 0
 ts_vars_end:
-        .include "lib/system.asm"
-        .include "lib/dma.asm"
-        .include "lib/loader.asm"
-        .include "lib/video_fcm.asm"
-        .include "lib/tileset.asm"
+        .include "lib/core/system.asm"
+        .include "lib/core/dma.asm"
+        .include "lib/files/loader.asm"
+        .include "lib/video/video_fcm.asm"
+        .include "lib/files/tileset.asm"

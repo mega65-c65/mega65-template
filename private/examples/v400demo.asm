@@ -1,11 +1,11 @@
 ;=======================================================================================
-; private/examples/v400demo.asm - the 640x400 modes (lib/v400.asm, lib/text.asm at 50
+; private/examples/v400demo.asm - the 640x400 modes (lib/video/v400.asm, lib/video/text.asm at 50
 ; rows), one screen each. Fire or SPACE: the next screen; it also moves on by itself
 ; every 5 seconds (V4D_AUTO = 0 stops that).
 ;
-;   0  text      lib/text.asm at 80 x 50, printing 60 lines so it scrolls
+;   0  text      lib/video/text.asm at 80 x 50, printing 60 lines so it scrolls
 ;   1  chars     v4_chars_init: 16 full-colour characters made here, laid in a pattern
-;                with v4_char_put (how tiles from lib/tileset.asm would be shown)
+;                with v4_char_put (how tiles from lib/files/tileset.asm would be shown)
 ;   2  ncm       v4_ncm_init: every pixel plotted with v4_ncm_plot, 16 colours a cell,
 ;                the cells' palette banks set with v4_ncm_cellbank
 ;   3  fb        v4_fb_init: 256 colours, every pixel plotted with v4_plot (an XOR
@@ -18,7 +18,7 @@
 ;=======================================================================================
         .cpu "45gs02"
         .include "platform.asm"
-        .include "lib/zp.asm"
+        .include "lib/core/zp.asm"
         .include "zp.asm"
 
         .weak
@@ -131,7 +131,7 @@ scr_text:
         jsr text_init
         lda #1
         sta text_colour
-        #PRINT "80 x 50 text, 640x400 (lib/text.asm with text_rows = 50). "
+        #PRINT "80 x 50 text, 640x400 (lib/video/text.asm with text_rows = 50). "
         #PRINT "Sixty numbered lines follow, so the console has scrolled."
         lda #13
         jsr putc
@@ -474,8 +474,8 @@ cy:             .byte 0
 fx:             .word 0
 fy:             .word 0
 
-        .include "lib/system.asm"
-        .include "lib/dma.asm"
-        .include "lib/input.asm"
-        .include "lib/text.asm"
-        .include "lib/v400.asm"
+        .include "lib/core/system.asm"
+        .include "lib/core/dma.asm"
+        .include "lib/input/input.asm"
+        .include "lib/video/text.asm"
+        .include "lib/video/v400.asm"

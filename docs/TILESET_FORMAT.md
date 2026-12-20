@@ -170,7 +170,7 @@ save the tileset into `target/assets/`.
 A game can name its categories and fix palette entries of its own (mega-simcity
 keeps 240–247 for its interface). Write them down in `src/assets/README.md`.
 
-On the MEGA65, `src/lib/tileset.asm` loads a tileset: load the file into
+On the MEGA65, `src/lib/files/tileset.asm` loads a tileset: load the file into
 attic at boot with `load_to_attic`, then `tset_open`, `tset_palette`, and
 `tset_find` / `tset_copy` to get each tile's characters by ID
 (`private/examples/tsetdemo.asm` shows every tile of a tileset).

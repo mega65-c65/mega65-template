@@ -26,7 +26,7 @@ TUI_ROWS        = TUI50D_ROWS           ; 50: the 80x50 TUI (V400)
 MOUSE_MAX_Y     = TUI_ROWS * 8 - 1      ; 399: a mouse count per 400-line row
 
         .include "platform.asm"
-        .include "lib/zp.asm"
+        .include "lib/core/zp.asm"
         .include "lib/tui/tui_zp.asm"
 
         * = $2001
@@ -485,10 +485,10 @@ last_col:       .byte $ff
 t5d_cmd:        .byte 0
 t5d_ready:      .byte 0
 
-        .include "lib/system.asm"
-        .include "lib/dma.asm"
-        .include "lib/mouse.asm"
-        .include "lib/hwsprite.asm"
+        .include "lib/core/system.asm"
+        .include "lib/core/dma.asm"
+        .include "lib/input/mouse.asm"
+        .include "lib/video/hwsprite.asm"
         .include "lib/tui/tui_screen.asm"
         .include "lib/tui/tui_event.asm"
         .include "lib/tui/tui_menu.asm"

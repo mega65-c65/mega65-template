@@ -1,6 +1,6 @@
 ;=======================================================================================
 ; lib/tui/tui_screen.asm - an 80x25 (or 80x50) character screen where every cell has its own
-; foreground and background colour, DOS style. Needs lib/dma.asm, tui_font.asm, tui_zp.asm.
+; foreground and background colour, DOS style. Needs lib/core/dma.asm, tui_font.asm, tui_zp.asm.
 ;
 ; TUI_ROWS = 50 (defined before the includes) gives 80x50 on a 640x400 screen (H640 + V400):
 ; the same 8x8 glyphs, half as tall on the display. Define MOUSE_MAX_Y = 399 as well. The

@@ -10,7 +10,7 @@
 ;=======================================================================================
         .cpu "45gs02"
         .include "platform.asm"
-        .include "lib/zp.asm"
+        .include "lib/core/zp.asm"
         .include "zp.asm"
         * = $2001
         .word (+), 2026
@@ -245,16 +245,16 @@ rtc_bad: .byte 0
 save_err: .byte 0
 load_err: .byte 0
 cmp_bad: .byte 0
-        .include "lib/system.asm"
-        .include "lib/dma.asm"
-        .include "lib/input.asm"
-        .include "lib/video_fcm.asm"
-        .include "lib/draw.asm"
-        .include "lib/hwsprite.asm"
-        .include "lib/mouse.asm"
-        .include "lib/keyboard.asm"
-        .include "lib/text.asm"
-        .include "lib/rtc.asm"
-        .include "lib/palette.asm"
-        .include "lib/math.asm"
-        .include "lib/kfile.asm"
+        .include "lib/core/system.asm"
+        .include "lib/core/dma.asm"
+        .include "lib/input/input.asm"
+        .include "lib/video/video_fcm.asm"
+        .include "lib/draw/draw.asm"
+        .include "lib/video/hwsprite.asm"
+        .include "lib/input/mouse.asm"
+        .include "lib/input/keyboard.asm"
+        .include "lib/video/text.asm"
+        .include "lib/core/rtc.asm"
+        .include "lib/video/palette.asm"
+        .include "lib/core/math.asm"
+        .include "lib/files/kfile.asm"

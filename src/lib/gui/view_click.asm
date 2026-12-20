@@ -8,7 +8,7 @@
 ;
 ; l_gu_rows calls l_vc_click with gr = the view's inside (shrunk twice), l_gb_t = its block
 ; and l_gu_t2 = the gadget. With GUI_VIEW_FAR the project assembles this file in overlay
-; GUI_VIEW_OVL and gui.asm reaches it with #FAR (lib/overlay.asm), as grid_draw.asm is.
+; GUI_VIEW_OVL and gui.asm reaches it with #FAR (lib/core/overlay.asm), as grid_draw.asm is.
 ;=======================================================================================
 
 l_vc_click:

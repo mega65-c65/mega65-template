@@ -26,7 +26,7 @@
 ;              a toast, minimize, close)
 ;   7 end      80x50 text: credits and greetings rolling up
 ;
-;   Too big for bank 0 in one piece, so it uses lib/overlay.asm: the resident part (the
+;   Too big for bank 0 in one piece, so it uses lib/core/overlay.asm: the resident part (the
 ;   part framework and the libraries both halves share) at $2001-$43FF, and two overlays
 ;   that take turns in $4400-$CFFF: OVL0 = parts 0-5 and 7, OVL1 = the desktop (lib/gui).
 ;   ovl_boot_load puts both into attic at boot; switching is one DMA.
@@ -37,10 +37,10 @@
 ;=======================================================================================
         .cpu "45gs02"
         .include "platform.asm"
-        .include "lib/zp.asm"
+        .include "lib/core/zp.asm"
 
         .virtual LIB_ZP_END
-f640_ptr:       .dword ?                ; lib/fcm640.asm
+f640_ptr:       .dword ?                ; lib/video/fcm640.asm
 f640_pal_r:     .word ?
 f640_pal_g:     .word ?
 f640_pal_b:     .word ?
@@ -50,8 +50,6 @@ sptr:           .word ?                 ; string pointer
 p_x:            .word ?                 ; plasma table pointers
 p_d:            .word ?
 p_e:            .word ?
-scp:            .word ?                 ; the desktop's script
-sc_str:         .word ?                 ; the string it is typing
 zp_end:
         .endv
         .cerror zp_end > $90, "base page variables overflow into KERNAL space"
@@ -73,6 +71,8 @@ GUI_BACK        = $8400000              ; the desktop draws off-screen, then cop
 SCREEN_C        = $1800                 ; video_fcm's picture screen: out of the window
 RRB_SLOTS       = 10                    ; 40 + 10 * 3 = 70 cells a row
 FTEXT_FONT      = c64font
+FTEXT_BIG       = 1                     ; fcm_text's block letters
+PAL_RAINBOW     = 1                     ; palette.asm's pal_rainbow
 FADE_STEP       = 8
 
 BALLS           = $44000                ; RRB bob characters: 5 colour sets of $C00
@@ -258,64 +258,17 @@ _out:   lda pf_level
 ;=======================================================================================
 ; palette helpers (mpal = the master palette: 256 red, 256 green, 256 blue, 8-bit)
 ;=======================================================================================
-mpal_reset:                             ; C64 colours in 0-15, black elsewhere
-        ldx #0
-        txa
--       sta mpal_r,x
-        sta mpal_g,x
-        sta mpal_b,x
-        inx
-        bne -
-        ldx #15
--       lda c64_r,x
-        sta mpal_r,x
-        lda c64_g,x
-        sta mpal_g,x
-        lda c64_b,x
-        sta mpal_b,x
-        dex
-        bpl -
-        rts
-
-; X = first entry, Y = count (0 = 256): mpal[first + i] = rainbow[rb_ph + i * rb_mul]
-rainbow_fill:
-        stx rf_e
-        sty rf_n
-        lda rb_ph
-        sta rf_a
--       ldy rf_a
-        ldx rf_e
-        lda rb_r,y
-        sta mpal_r,x
-        lda rb_g,y
-        sta mpal_g,x
-        lda rb_b,y
-        sta mpal_b,x
-        lda rf_a
-        clc
-        adc rb_mul
-        sta rf_a
-        inc rf_e
-        dec rf_n
-        bne -
-        rts
-rb_ph:          .byte 0
-rb_mul:         .byte 1
-rf_e:           .byte 0
-rf_n:           .byte 0
-rf_a:           .byte 0
-
 ; the logo's 16 rainbow entries (240-255), turning with dm_t
 logo_cycle:
         lda dm_t
         asl
         asl
-        sta rb_ph
+        sta pal_rb_phase
         lda #8
-        sta rb_mul
+        sta pal_rb_step
         ldx #240
         ldy #16
-        jmp rainbow_fill
+        jmp pal_rainbow
 
 ; X = first entry, A/Y = table of n * 3 bytes (r, g, b), tmp0 = n
 mpal_load:
@@ -337,39 +290,21 @@ mpal_load:
         rts
 
 
-        .include "lib/system.asm"
-        .include "lib/dma.asm"
-        .include "lib/loader.asm"
-        .include "lib/overlay.asm"
-        .include "lib/math.asm"
-        .include "lib/input.asm"
-        .include "lib/palette.asm"
-        .include "lib/hwsprite.asm"
-        .include "lib/fcm640.asm"
-        .include "lib/draw640.asm"
-        .include "lib/font8.asm"
+        .include "lib/core/system.asm"
+        .include "lib/core/dma.asm"
+        .include "lib/files/loader.asm"
+        .include "lib/core/overlay.asm"
+        .include "lib/core/math.asm"
+        .include "lib/input/input.asm"
+        .include "lib/video/palette.asm"
+        .include "lib/video/hwsprite.asm"
+        .include "lib/video/fcm640.asm"
+        .include "lib/draw/draw640.asm"
+        .include "lib/draw/font8.asm"
 
 ;=======================================================================================
 ; resident tables
 ;=======================================================================================
-rb_r:           .for i in range(256)    ; a smooth rainbow
-                .byte round(127.5 + 127.5 * sin(i * pi / 128))
-                .next
-rb_g:           .for i in range(256)
-                .byte round(127.5 + 127.5 * sin(i * pi / 128 + 2.0944))
-                .next
-rb_b:           .for i in range(256)
-                .byte round(127.5 + 127.5 * sin(i * pi / 128 + 4.1888))
-                .next
-c64_r:          .for i in range(16)
-                .byte FCM_PALETTE[i][0]
-                .next
-c64_g:          .for i in range(16)
-                .byte FCM_PALETTE[i][1]
-                .next
-c64_b:          .for i in range(16)
-                .byte FCM_PALETTE[i][2]
-                .next
 c64font:        .fill 512
 mpal:
 mpal_r:         .fill 256
@@ -407,122 +342,6 @@ glyph_addr:
         adc #>c64font
         sta gp+1
         rts
-
-; big letters made of bp_sx x bp_sy blocks (draw_fill). bp_y, bp_col (glyph row 0) and
-; bp_cstep (added per glyph row). big_centre: A/X = string, centred; big_print at bp_x.
-big_centre:
-        sta sptr
-        stx sptr+1
-        ldy #0
--       lda (sptr),y
-        beq +
-        iny
-        bra -
-+       sty MULTINA
-        lda #0
-        sta MULTINA+1
-        sta MULTINA+2
-        sta MULTINA+3
-        sta MULTINB+1
-        sta MULTINB+2
-        sta MULTINB+3
-        lda bp_sx
-        asl
-        asl
-        asl
-        sta MULTINB
-        sec
-        lda #<320
-        sbc MULTOUT
-        sta bp_x
-        lda #>320
-        sbc MULTOUT+1
-        lsr
-        sta bp_x+1
-        ror bp_x
-        lda sptr
-        ldx sptr+1
-big_print:
-        sta sptr
-        stx sptr+1
-_ch:    ldy #0
-        lda (sptr),y
-        bne +
-        rts
-+       jsr glyph_addr
-        lda bp_y
-        sta bp_cy
-        lda bp_col
-        sta bp_ccol
-        lda #0
-        sta bp_r
-_row:   ldy bp_r
-        lda (gp),y
-        sta bp_bits
-        lda bp_x
-        sta bp_cx
-        lda bp_x+1
-        sta bp_cx+1
-_bit:   asl bp_bits
-        bcc _skip
-        lda bp_cx
-        sta draw_x0
-        lda bp_cx+1
-        sta draw_x0+1
-        lda bp_cy
-        sta draw_y0
-        lda bp_sx
-        sta draw_w
-        lda #0
-        sta draw_w+1
-        lda bp_sy
-        sta draw_h
-        lda bp_ccol
-        sta draw_col
-        jsr draw_fill
-_skip:  clc
-        lda bp_cx
-        adc bp_sx
-        sta bp_cx
-        bcc +
-        inc bp_cx+1
-+       lda bp_bits
-        bne _bit
-        clc
-        lda bp_cy
-        adc bp_sy
-        sta bp_cy
-        clc
-        lda bp_ccol
-        adc bp_cstep
-        sta bp_ccol
-        inc bp_r
-        lda bp_r
-        cmp #8
-        bne _row
-        lda bp_sx
-        asl
-        asl
-        asl
-        clc
-        adc bp_x
-        sta bp_x
-        bcc +
-        inc bp_x+1
-+       inw sptr
-        bra _ch
-
-bp_x:           .word 0
-bp_y:           .byte 0
-bp_sx:          .byte 3
-bp_sy:          .byte 3
-bp_col:         .byte 1
-bp_cstep:       .byte 0
-bp_cx:          .word 0
-bp_cy:          .byte 0
-bp_ccol:        .byte 0
-bp_r:           .byte 0
-bp_bits:        .byte 0
 
 ; dp = back buffer address of (pl_x, pl_y)
 pix_addr:
@@ -662,7 +481,7 @@ part_intro:
         sta irq_mode
         lda #0
         sta pal_count                   ; all 256 entries
-        jsr mpal_reset
+        jsr pal_reset
         jsr stars2d_init
         lda #<330
         ldx #>330
@@ -683,18 +502,18 @@ intro_bg:
         lda #0
         jsr fcm_clear
         lda #3
-        sta bp_sx
+        sta ftext_bsx
         lda #5
-        sta bp_sy
+        sta ftext_bsy
         lda #56
-        sta bp_y
+        sta ftext_by
         lda #240
-        sta bp_col
+        sta ftext_bcol
         lda #2
-        sta bp_cstep
+        sta ftext_bstep
         lda #<t_group
         ldx #>t_group
-        jsr big_centre
+        jsr ftext_big_centre
         lda #112
         sta ftext_y
         lda #1
@@ -726,7 +545,7 @@ part_main:
         sta irq_mode
         lda #0
         sta pal_count
-        jsr mpal_reset
+        jsr pal_reset
         lda #8
         sta tmp0
         ldx #16
@@ -775,18 +594,18 @@ _f:     lda #2
 main_bg:
         jsr bg_rows
         lda #3
-        sta bp_sx
+        sta ftext_bsx
         lda #3
-        sta bp_sy
+        sta ftext_bsy
         lda #10
-        sta bp_y
+        sta ftext_by
         lda #240
-        sta bp_col
+        sta ftext_bcol
         lda #2
-        sta bp_cstep
+        sta ftext_bstep
         lda #<t_group
         ldx #>t_group
-        jsr big_centre
+        jsr ftext_big_centre
         lda #42
         sta ftext_y
         lda #1
@@ -1011,7 +830,7 @@ part_plasma:
         sta irq_mode
         lda #0
         sta pal_count
-        jsr mpal_reset
+        jsr pal_reset
         lda #<750
         ldx #>750
         jsr part_begin
@@ -1053,12 +872,12 @@ _f:     lda dm_t
         asl
         clc
         adc dm_t
-        sta rb_ph
+        sta pal_rb_phase
         lda #1
-        sta rb_mul
+        sta pal_rb_step
         ldx #16
         ldy #240
-        jsr rainbow_fill
+        jsr pal_rainbow
         jsr sprites_move
         jsr wait_frame
         jsr part_frame
@@ -1309,7 +1128,7 @@ part_vector:
         sta irq_mode
         lda #0
         sta pal_count
-        jsr mpal_reset
+        jsr pal_reset
         jsr stars3d_init
         lda #0
         sta ang
@@ -1405,59 +1224,19 @@ _f:     lda #0
 +       rts
 ang:            .fill 3
 
-; signed 16-bit sm_a * sm_b in the hardware multiplier (the low 32 bits of a product of
-; sign-extended numbers are right whatever the signs)
-smul:
-        lda sm_a
-        sta MULTINA
-        lda sm_a+1
-        sta MULTINA+1
-        ldx #0
-        lda sm_a+1
-        bpl +
-        dex
-+       stx MULTINA+2
-        stx MULTINA+3
-        lda sm_b
-        sta MULTINB
-        lda sm_b+1
-        sta MULTINB+1
-        ldx #0
-        lda sm_b+1
-        bpl +
-        dex
-+       stx MULTINB+2
-        stx MULTINB+3
-        rts
-; sm_r = (sm_a * sm_b) >> 7
-smul7:
-        jsr smul
-        lda MULTOUT
-        asl
-        lda MULTOUT+1
-        rol
-        sta sm_r
-        lda MULTOUT+2
-        rol
-        sta sm_r+1
-        rts
-sm_a:           .word 0
-sm_b:           .word 0
-sm_r:           .word 0
-
 MUL7    .macro a, b, dst
         lda \a
-        sta sm_a
+        sta tmp4
         lda \a+1
-        sta sm_a+1
+        sta tmp4+1
         lda \b
-        sta sm_b
+        sta tmp5
         lda \b+1
-        sta sm_b+1
-        jsr smul7
-        lda sm_r
+        sta tmp5+1
+        jsr smul16_7
+        lda tmp6
         sta \dst
-        lda sm_r+1
+        lda tmp6+1
         sta \dst+1
         .endm
 ADDW    .macro dst, a, b
@@ -1561,14 +1340,14 @@ _v:     ldy ob_o
         ldx ob_i
         sta pdep,x
         lda persp_lo,y
-        sta sm_b
+        sta tmp5
         lda persp_hi,y
-        sta sm_b+1
+        sta tmp5+1
         lda x3
-        sta sm_a
+        sta tmp4
         lda x3+1
-        sta sm_a+1
-        jsr smul
+        sta tmp4+1
+        jsr smul16
         ldx ob_i
         clc
         lda MULTOUT+1
@@ -1578,10 +1357,10 @@ _v:     ldy ob_o
         adc #0
         sta pxh,x
         lda y3
-        sta sm_a
+        sta tmp4
         lda y3+1
-        sta sm_a+1
-        jsr smul
+        sta tmp4+1
+        jsr smul16
         ldx ob_i
         clc
         lda MULTOUT+1
@@ -1620,7 +1399,7 @@ _e:     ldy ob_o
         clc
         adc ob_ecol
         sta draw_col
-        jsr fline
+        jsr draw_line_in
         inc ob_i
         lda ob_i
         cmp ob_ne
@@ -1655,182 +1434,6 @@ _b:     ldx ob_i
         cmp ob_nv
         bne _b
         rts
-
-; the vectors' own line: (draw_x0, draw_y0) - (draw_x1, draw_y1) in draw_col, both ends
-; on screen. Bresenham stepping a pointer through the column-major buffer: +-1 inside a
-; character column, +-(FB_COL_BYTES - 7) across one, +-8 a row. About 4x draw_line.
-fline:
-        lda draw_x0
-        sta pl_x
-        and #7
-        sta fl_xs
-        lda draw_x0+1
-        sta pl_x+1
-        lda draw_y0
-        sta pl_y
-        jsr pix_addr
-        lda #1
-        sta fl_sx
-        sec
-        lda draw_x1
-        sbc draw_x0
-        sta fl_dx
-        lda draw_x1+1
-        sbc draw_x0+1
-        sta fl_dx+1
-        bpl +
-        lda #$ff
-        sta fl_sx
-        sec
-        lda #0
-        sbc fl_dx
-        sta fl_dx
-        lda #0
-        sbc fl_dx+1
-        sta fl_dx+1
-+       lda #1
-        sta fl_sy
-        sec
-        lda draw_y1
-        sbc draw_y0
-        bcs +
-        eor #$ff
-        inc a
-        ldx #$ff
-        stx fl_sy
-+       sta fl_dy
-        ldz #0
-        lda fl_dx+1                     ; dx >= dy: x is the long axis
-        bne _xmaj
-        lda fl_dx
-        cmp fl_dy
-        bcs _xmaj
-        ; y long: dy steps, x stepped when the error goes negative
-        lda fl_dy
-        sta fl_n
-        lsr
-        sta fl_err
-        lda #0
-        sta fl_err+1
-_yl:    lda draw_col
-        sta [dp],z
-        lda fl_n
-        beq _done
-        dec fl_n
-        sec
-        lda fl_err
-        sbc fl_dx
-        sta fl_err
-        lda fl_err+1
-        sbc fl_dx+1
-        sta fl_err+1
-        bpl +
-        clc
-        lda fl_err
-        adc fl_dy
-        sta fl_err
-        lda fl_err+1
-        adc #0
-        sta fl_err+1
-        jsr fl_xstep
-+       jsr fl_ystep
-        bra _yl
-_done:  rts
-_xmaj:  lda fl_dx
-        sta fl_n
-        lda fl_dx+1
-        sta fl_n+1
-        lsr
-        sta fl_err+1
-        lda fl_dx
-        ror
-        sta fl_err
-_xl:    lda draw_col
-        sta [dp],z
-        lda fl_n
-        ora fl_n+1
-        beq _done
-        lda fl_n
-        bne +
-        dec fl_n+1
-+       dec fl_n
-        sec
-        lda fl_err
-        sbc fl_dy
-        sta fl_err
-        lda fl_err+1
-        sbc #0
-        sta fl_err+1
-        bpl +
-        clc
-        lda fl_err
-        adc fl_dx
-        sta fl_err
-        lda fl_err+1
-        adc fl_dx+1
-        sta fl_err+1
-        jsr fl_ystep
-+       jsr fl_xstep
-        bra _xl
-
-fl_xstep:
-        lda fl_sx
-        bmi _left
-        lda fl_xs
-        cmp #7
-        beq _rcol
-        inc fl_xs
-        inw dp
-        rts
-_rcol:  lda #0
-        sta fl_xs
-        clc
-        lda dp
-        adc #<(FB_COL_BYTES - 7)
-        sta dp
-        lda dp+1
-        adc #>(FB_COL_BYTES - 7)
-        sta dp+1
-        rts
-_left:  lda fl_xs
-        beq _lcol
-        dec fl_xs
-        dew dp
-        rts
-_lcol:  lda #7
-        sta fl_xs
-        sec
-        lda dp
-        sbc #<(FB_COL_BYTES - 7)
-        sta dp
-        lda dp+1
-        sbc #>(FB_COL_BYTES - 7)
-        sta dp+1
-        rts
-fl_ystep:
-        lda fl_sy
-        bmi _up
-        clc
-        lda dp
-        adc #8
-        sta dp
-        bcc +
-        inc dp+1
-+       rts
-_up:    sec
-        lda dp
-        sbc #8
-        sta dp
-        bcs +
-        dec dp+1
-+       rts
-fl_dx:          .word 0
-fl_dy:          .byte 0
-fl_sx:          .byte 0
-fl_sy:          .byte 0
-fl_xs:          .byte 0
-fl_n:           .word 0
-fl_err:         .word 0
 
 rx:             .byte 0
 ry:             .byte 0
@@ -2006,7 +1609,7 @@ part_rrb:
         sta irq_mode
         lda #0
         sta pal_count
-        jsr mpal_reset
+        jsr pal_reset
         lda #80
         sta tmp0
         ldx #48
@@ -2230,7 +1833,7 @@ part_hires:
         sta irq_mode
         lda #16
         sta pal_count
-        jsr mpal_reset
+        jsr pal_reset
         lda #255                        ; entry 15 stays white
         sta mpal_r+15
         sta mpal_g+15
@@ -2263,12 +1866,12 @@ _f:     lda hl_done
 _cyc:   lda dm_t
         asl
         asl
-        sta rb_ph
+        sta pal_rb_phase
         lda #18
-        sta rb_mul
+        sta pal_rb_step
         ldx #1
         ldy #14
-        jsr rainbow_fill
+        jsr pal_rainbow
         jsr wait_frame
         jsr part_frame
         bcc _f
@@ -2434,7 +2037,7 @@ part_end:
         sta irq_mode
         lda #16
         sta pal_count
-        jsr mpal_reset
+        jsr pal_reset
         lda #$ff
         ldx #$7f
         jsr part_begin
@@ -2587,12 +2190,12 @@ end_text:
         .byte 0
 
 
-        .include "lib/video_fcm.asm"
-        .include "lib/draw.asm"
-        .include "lib/fcm_text.asm"
-        .include "lib/fcm_cache.asm"
-        .include "lib/rrb.asm"
-        .include "lib/text.asm"
+        .include "lib/video/video_fcm.asm"
+        .include "lib/draw/draw.asm"
+        .include "lib/draw/fcm_text.asm"
+        .include "lib/draw/fcm_cache.asm"
+        .include "lib/video/rrb.asm"
+        .include "lib/video/text.asm"
 
 ;=======================================================================================
 ; tables (made by the assembler)
@@ -2808,23 +2411,22 @@ part_gui:
         bne -
         jsr open_w1
         jsr gui_redraw
-        lda #<script
-        sta scp
-        lda #>script
-        sta scp+1
         lda #<320
-        sta sx
+        sta ap_x
         lda #>320
-        sta sx+1
+        sta ap_x+1
         lda #<330
-        sta sy
+        sta ap_y
         lda #>330
-        sta sy+1
-        lda #0
-        sta sc_mode
-        sta sc_held
-_f:     jsr script_step
-        jsr gui_update
+        sta ap_y+1
+        lda #<script
+        ldx #>script
+        jsr ap_start
+_f:     jsr ap_step
+        lda ap_done                     ; the script's end: fade out
+        beq +
+        sta pf_out
++       jsr gui_update
         bcc +
         jsr gui_event
 +       jsr wait_frame
@@ -2836,19 +2438,9 @@ _f:     jsr script_step
 
 ; palette entries 0-15 as the GUI set them -> mpal (so the part can fade)
 pal_capture:
-        ldx #15
--       lda $d100,x
-        jsr gui_swap
-        sta mpal_r,x
-        lda $d200,x
-        jsr gui_swap
-        sta mpal_g,x
-        lda $d300,x
-        jsr gui_swap
-        sta mpal_b,x
-        dex
-        bpl -
-        rts
+        ldx #0
+        ldy #16
+        jmp pal_read
 
 open_w1:
         #GUI_WIN W1, W1X, W1Y, W1W, W1H, GWF_CLOSE | GWF_MOVABLE, s_w1
@@ -3011,256 +2603,6 @@ _close: cmp #GE_CLOSE
         lda ge_win
         jmp gui_win_close
 
-;---------------------------------------------------------------------------------------
-; the script engine: one event a frame
-;---------------------------------------------------------------------------------------
-SC_END  = 0
-SC_MOVE = 1
-SC_DOWN = 2
-SC_UP   = 3
-SC_WAIT = 5
-SC_TYPE = 6
-SC_CALL = 7
-S_MOVE  .macro x, y
-        .byte SC_MOVE
-        .word \x, \y
-        .endm
-S_CLICK .macro
-        .byte SC_DOWN, SC_UP
-        .endm
-S_WAIT  .macro n
-        .byte SC_WAIT, \n
-        .endm
-S_TYPE  .macro s
-        .byte SC_TYPE
-        .word \s
-        .endm
-S_CALL  .macro r
-        .byte SC_CALL
-        .word \r
-        .endm
-
-script_step:
-        lda sc_mode
-        cmp #1
-        beq _glide
-        cmp #2
-        beq _wait
-        cmp #3
-        bne _fetch
-        jmp _type
-_fetch: ldy #0
-        lda (scp),y
-        bne +
-        lda #1                          ; the end: fade out
-        sta pf_out
-        jmp _idle
-+       cmp #SC_MOVE
-        bne _down
-        iny
-        lda (scp),y
-        sta tx
-        iny
-        lda (scp),y
-        sta tx+1
-        iny
-        lda (scp),y
-        sta ty
-        iny
-        lda (scp),y
-        sta ty+1
-        lda #5
-        jsr sc_skip
-        lda #1
-        sta sc_mode
-        bra _glide
-_down:  cmp #SC_DOWN
-        bne _up
-        lda #1
-        sta sc_held
-        jsr sc_skip1
-        lda #EV_DOWN
-        jmp sc_emit
-_up:    cmp #SC_UP
-        bne _wt
-        lda #0
-        sta sc_held
-        jsr sc_skip1
-        lda #EV_UP
-        jmp sc_emit
-_wt:    cmp #SC_WAIT
-        bne _ty
-        iny
-        lda (scp),y
-        sta sc_wait
-        lda #2
-        jsr sc_skip
-        lda #2
-        sta sc_mode
-        jmp _idle
-_ty:    cmp #SC_TYPE
-        bne _call
-        iny
-        lda (scp),y
-        sta sc_str
-        iny
-        lda (scp),y
-        sta sc_str+1
-        lda #3
-        jsr sc_skip
-        lda #3
-        sta sc_mode
-        lda #0
-        sta sc_tc
-        jmp _idle
-_call:  iny
-        lda (scp),y
-        sta _jsr+1
-        iny
-        lda (scp),y
-        sta _jsr+2
-        lda #3
-        jsr sc_skip
-_jsr:   jsr $ffff
-        jmp _idle
-_glide: ldx #0
-        jsr sc_approach
-        ldx #2
-        jsr sc_approach
-        lda sx                          ; there?
-        cmp tx
-        bne +
-        lda sx+1
-        cmp tx+1
-        bne +
-        lda sy
-        cmp ty
-        bne +
-        lda sy+1
-        cmp ty+1
-        bne +
-        lda #0
-        sta sc_mode
-+       lda sc_held
-        beq _idle
-        lda #EV_MOVE
-        jmp sc_emit
-_wait:  dec sc_wait
-        bne _idle
-        lda #0
-        sta sc_mode
-_idle:  lda #EV_NONE
-        jmp sc_emit
-_type:  inc sc_tc                       ; a key every 6 frames
-        lda sc_tc
-        cmp #6
-        bcc _idle
-        lda #0
-        sta sc_tc
-        ldy #0
-        lda (sc_str),y
-        bne +
-        sta sc_mode
-        bra _idle
-+       pha
-        lda #0
-        sta dbg_klen
-        sta dbg_kpos
-        pla
-        sta dbg_keys
-        lda #1
-        sta dbg_klen
-        inw sc_str
-        lda #EV_KEY
-        jmp sc_emit
-
-sc_skip1:
-        lda #1
-sc_skip:
-        clc
-        adc scp
-        sta scp
-        bcc +
-        inc scp+1
-+       rts
-
-; A = event type at the pointer (sx, sy): the frame's only event for gui_update
-sc_emit:
-        pha
-        lda #0
-        sta gui_dbg_evn
-        sta gui_dbg_evp
-        pla
-        sta gui_dbg_ev
-        lda sx
-        sta gui_dbg_ev+1
-        lda sx+1
-        sta gui_dbg_ev+2
-        lda sy
-        sta gui_dbg_ev+3
-        lda sy+1
-        sta gui_dbg_ev+4
-        lda #1
-        sta gui_dbg_evn
-        rts
-
-; X = 0 (x) or 2 (y): an eighth of the way to the target, at least a pixel
-sc_approach:
-        sec
-        lda tx,x
-        sbc sx,x
-        sta sc_d
-        lda tx+1,x
-        sbc sx+1,x
-        sta sc_d+1
-        ora sc_d
-        beq _r
-        lda sc_d+1
-        sta sc_s+1
-        lda sc_d
-        sta sc_s
-        ldy #3
--       lda sc_s+1
-        cmp #$80
-        ror sc_s+1
-        ror sc_s
-        dey
-        bne -
-        lda sc_s
-        ora sc_s+1
-        beq _one
-        lda sc_s+1                      ; -1 after the shifts: also just a pixel
-        and sc_s
-        cmp #$ff
-        bne _add
-_one:   lda #1
-        sta sc_s
-        lda #0
-        sta sc_s+1
-        bit sc_d+1
-        bpl _add
-        lda #$ff
-        sta sc_s
-        sta sc_s+1
-_add:   clc
-        lda sx,x
-        adc sc_s
-        sta sx,x
-        lda sx+1,x
-        adc sc_s+1
-        sta sx+1,x
-_r:     rts
-
-sx:             .word 0
-sy:             .word 0
-tx:             .word 0
-ty:             .word 0
-sc_d:           .word 0
-sc_s:           .word 0
-sc_mode:        .byte 0                 ; 0 next command, 1 gliding, 2 waiting, 3 typing
-sc_held:        .byte 0
-sc_wait:        .byte 0
-sc_tc:          .byte 0
 ev_buf:         .fill 64
 
 ; the story
@@ -3273,75 +2615,75 @@ ITEM_X  = 60
 ITEM_Y  .function r
         .endf 18 + 10 * r
 script:
-        #S_WAIT 50
-        #S_MOVE W1X + CX + 140, W1Y + CY + 10   ; the name box
-        #S_CLICK
-        #S_WAIT 15
-        #S_TYPE s_typed
-        #S_WAIT 25
-        #S_MOVE W1X + CX + 306, W1Y + CY + 10   ; Hello
-        #S_WAIT 10
-        #S_CLICK
-        #S_WAIT 60
-        #S_MOVE MENU_X, 5                       ; Demo > Greetings
-        #S_CLICK
-        #S_WAIT 30
-        #S_MOVE ITEM_X, ITEM_Y(5)
-        #S_WAIT 15
-        #S_CLICK
-        #S_WAIT 40
-        #S_MOVE W2X + CX + 60, W2Y + CY + 4 + 3 + 9 * 3   ; a row of the list
-        #S_WAIT 10
-        #S_CLICK
-        #S_WAIT 40
-        #S_MOVE W2X + CX + 60, W2Y + CY + 4 + 3 + 9 * 6
-        #S_WAIT 10
-        #S_CLICK
-        #S_WAIT 50
-        #S_MOVE W1TX, W1TY                      ; drag W1 by its title
-        #S_WAIT 10
-        .byte SC_DOWN
-        #S_MOVE W1TX + DRAGX, W1TY + DRAGY
-        #S_WAIT 10
-        .byte SC_UP
-        #S_WAIT 50
-        #S_MOVE MENU_X, 5                       ; Demo > Dark
-        #S_CLICK
-        #S_WAIT 30
-        #S_MOVE ITEM_X, ITEM_Y(2)
-        #S_WAIT 15
-        #S_CLICK
-        #S_WAIT 80
-        #S_MOVE MENU_X, 5                       ; Demo > Pinstripe
-        #S_CLICK
-        #S_WAIT 30
-        #S_MOVE ITEM_X, ITEM_Y(1)
-        #S_WAIT 15
-        #S_CLICK
-        #S_WAIT 80
-        #S_MOVE MENU_X, 5                       ; Demo > Toast
-        #S_CLICK
-        #S_WAIT 30
-        #S_MOVE ITEM_X, ITEM_Y(4)
-        #S_WAIT 15
-        #S_CLICK
-        #S_WAIT 100
-        #S_MOVE MENU_X, 5                       ; Demo > Classic
-        #S_CLICK
-        #S_WAIT 30
-        #S_MOVE ITEM_X, ITEM_Y(0)
-        #S_WAIT 15
-        #S_CLICK
-        #S_WAIT 60
-        #S_MOVE W2X + W2W - 28, W2Y + 7         ; minimize the greetings
-        #S_WAIT 15
-        #S_CLICK
-        #S_WAIT 60
-        #S_MOVE W1X + DRAGX + W1W - 10, W1Y + DRAGY + 7   ; close W1
-        #S_WAIT 20
-        #S_CLICK
-        #S_WAIT 100
-        .byte SC_END
+        #AP_WAIT 50
+        #AP_MOVE W1X + CX + 140, W1Y + CY + 10   ; the name box
+        #AP_CLICK
+        #AP_WAIT 15
+        #AP_TYPE s_typed
+        #AP_WAIT 25
+        #AP_MOVE W1X + CX + 306, W1Y + CY + 10   ; Hello
+        #AP_WAIT 10
+        #AP_CLICK
+        #AP_WAIT 60
+        #AP_MOVE MENU_X, 5                       ; Demo > Greetings
+        #AP_CLICK
+        #AP_WAIT 30
+        #AP_MOVE ITEM_X, ITEM_Y(5)
+        #AP_WAIT 15
+        #AP_CLICK
+        #AP_WAIT 40
+        #AP_MOVE W2X + CX + 60, W2Y + CY + 4 + 3 + 9 * 3   ; a row of the list
+        #AP_WAIT 10
+        #AP_CLICK
+        #AP_WAIT 40
+        #AP_MOVE W2X + CX + 60, W2Y + CY + 4 + 3 + 9 * 6
+        #AP_WAIT 10
+        #AP_CLICK
+        #AP_WAIT 50
+        #AP_MOVE W1TX, W1TY                      ; drag W1 by its title
+        #AP_WAIT 10
+        #AP_DOWN
+        #AP_MOVE W1TX + DRAGX, W1TY + DRAGY
+        #AP_WAIT 10
+        #AP_UP
+        #AP_WAIT 50
+        #AP_MOVE MENU_X, 5                       ; Demo > Dark
+        #AP_CLICK
+        #AP_WAIT 30
+        #AP_MOVE ITEM_X, ITEM_Y(2)
+        #AP_WAIT 15
+        #AP_CLICK
+        #AP_WAIT 80
+        #AP_MOVE MENU_X, 5                       ; Demo > Pinstripe
+        #AP_CLICK
+        #AP_WAIT 30
+        #AP_MOVE ITEM_X, ITEM_Y(1)
+        #AP_WAIT 15
+        #AP_CLICK
+        #AP_WAIT 80
+        #AP_MOVE MENU_X, 5                       ; Demo > Toast
+        #AP_CLICK
+        #AP_WAIT 30
+        #AP_MOVE ITEM_X, ITEM_Y(4)
+        #AP_WAIT 15
+        #AP_CLICK
+        #AP_WAIT 100
+        #AP_MOVE MENU_X, 5                       ; Demo > Classic
+        #AP_CLICK
+        #AP_WAIT 30
+        #AP_MOVE ITEM_X, ITEM_Y(0)
+        #AP_WAIT 15
+        #AP_CLICK
+        #AP_WAIT 60
+        #AP_MOVE W2X + W2W - 28, W2Y + 7         ; minimize the greetings
+        #AP_WAIT 15
+        #AP_CLICK
+        #AP_WAIT 60
+        #AP_MOVE W1X + DRAGX + W1W - 10, W1Y + DRAGY + 7   ; close W1
+        #AP_WAIT 20
+        #AP_CLICK
+        #AP_WAIT 100
+        #AP_END
 
 mnu_id:         .byte M_DEMO, M_CLASSIC, M_PIN, M_DARK, 99, M_TOAST, M_GREET
 mnu_par:        .byte 0, M_DEMO, M_DEMO, M_DEMO, M_DEMO, M_DEMO, M_DEMO
@@ -3387,9 +2729,10 @@ gr_lo:          .byte <gr0, <gr1, <gr2, <gr3, <gr4, <gr5, <gr6, <gr7, <gr8
 gr_hi:          .byte >gr0, >gr1, >gr2, >gr3, >gr4, >gr5, >gr6, >gr7, >gr8
 GR_N            = * - gr_hi
 
-        .include "lib/keyboard.asm"
-        .include "lib/mouse.asm"
+        .include "lib/input/keyboard.asm"
+        .include "lib/input/mouse.asm"
         .include "lib/gui/gui.asm"
+        .include "lib/gui/autopilot.asm"
         .include "lib/gui/grid.asm"
         .dsection bss                   ; the GUI's buffers (zeroed: attic is cleared at boot)
 ovl1_end:

@@ -1,7 +1,7 @@
 MEGA65 library modules
 ======================
 
-Include only what a project needs, after `platform.asm`, `lib/zp.asm` and the project's `zp.asm`.
+Include only what a project needs, after `platform.asm`, `lib/core/zp.asm` and the project's `zp.asm`.
 Each file documents its routines at the top. Everything was tested in Xemu:
 `private/examples/libdemo.asm`, `libdemo2.asm` and `libdemo3.asm` (kept out of git) between them use every module;
 `private/examples/platdemo.asm` uses the platform-game modules (`tilemap`, `tilecoll`, `actors`, `plat`),
@@ -9,51 +9,91 @@ tested in Xemu and mega65-emu. The code comes
 from mega-dust, mega-kong, deluxepaint65, mega-simcity, mega-elite, mega-python,
 little-mega-people and (the platform-game methods) mega65-smb3.
 
+The modules are in folders by area. Include them by path, for example `.include "lib/video/video_fcm.asm"`
+(`build.bat` passes `-I src`).
+
+### `core/`: takeover, IRQ, DMA, overlays, maths, clock
+
 | Module | Needs | Gives |
 |--------|-------|-------|
-| `system.asm` | – | `#TAKEOVER` (macro), `irq_install` + `irq_hook` (per-frame routine), `wait_frame`, `rom_unprotect`, `tick50` (carry clear = run a game tick this frame: skips one frame in six on NTSC, so logic and music keep PAL speed) |
-| `dma.asm` | – | `#DMA_RUN list`, `dma_job` / `dma_go`, `dma_fill`, `dma_copy_far` (28-bit, splits at 1 MB boundaries), `dma_blit` list |
-| `loader.asm` | dma | Boot-time KERNAL loading: `load_file` (to chip RAM), `load_to_attic` (through a staging buffer), `mount_d81` (HYPPO, D81 from the SD card), `print` |
-| `unpack.asm` | loader, dma | Boot-time `load_packed_to_attic`: files packed by `tools/pack.py` (zero runs; graphics often halve), unpacked through chip RAM into attic. `unpack` on its own |
-| `manifest.asm` | loader, unpack, dma | Boot-time `load_manifest`: loads every file in `src/gen/manifest.asm` (written by `tools/m65assets.py` `write_manifest`) to its attic address; `manifest_hook` per file (progress dots). Include `gen/manifest.asm` too |
-| `overlay.asm` | dma, loader | Code overlays: more program than fits below `$D000`. `ovl_boot_load` (boot: every `OVLn` file into attic), `ovl_init`, `ovl_load` (one DMA into the window), `ovl_reload` (after disk calls), `#FAR OVL_X, routine` (call into another overlay and back, both keeping their variables; nests). See "Overlays" below |
-| `kfile.asm` | – | `kfile_save` / `kfile_load` **after** the takeover (high scores, save games), through a KERNAL trampoline below `$2000`. `kfile_capture` must run at boot. |
-| `sdfile.asm` | dma | The SD card's folders and files through HYPPO, before or after the takeover (no KERNAL): `sd_cd` (a path, any case), `sd_opendir` / `sd_readdir` / `sd_closedir` (entries at `SD_DIRENT`), `sd_find` / `sd_find_path` (long or 8.3 name), `sd_chdir`, `sd_load` (a whole file to chip RAM or attic), `sd_root`. Read only: HYPPO can't write files. In Xemu, `-hdosvirt -hdosdir DIR` |
-| `kstream.asm` | – | SEQ and PRG files of any size **after** the takeover, a block at a time: `kst_open`, `kst_read`, `kst_write`, `kst_close`, `kst_status`, `kst_command` (DOS commands), `kst_getc` (a byte at a time), `kst_exists`, `kst_remove`, `kst_name_put`, `kst_present`, and `kst_dev` for the drive; directories (open `$`). `kst_to_basic` returns to READY. `kst_capture` must be the first call at boot. Its trampoline is `kstream_tramp.asm`. Options: `KS_SRC_OUT` (the trampoline's source in section `ks_src`, for under the variables) and `KS_LOWSAVE` (`$0200-$15FF` the program's after `kst_low_take`): see "More room in bank 0" |
-| `input.asm` | – | `read_input`: both joysticks, cursor keys, WASD, SPACE/RETURN fire, RUN/STOP, F1/F3/F5/F7 (`key_extra` / `key_new`); `joy`/`joy_new`, `dbg_joy`. Each source alone too, for two players: `joy_port1`, `joy_port2`, `joy_keys`. A port-1 joystick doesn't type phantom keys (`joy_key_mask`) |
-| `keyboard.asm` | – | `key_get` / `key_wait` / `key_flush`: typed keys from the `$D610` hardware queue (for text entry); `dbg_keys` injection |
-| `mouse.asm` | – | `mouse_init` / `mouse_poll`: 1351 mouse in either port, clamped position (`mouse_x` and `mouse_y` are words: `MOUSE_MAX_Y` = 399 at 640x400), debounced click and release edges. Also reads an Amiga mouse, which the core shows as a 1351 by default |
-| `amouse.asm` | – | `amouse_init` / `amouse_sample` (often) / `amouse_poll` (once a frame) / `amouse_done`: an Amiga mouse read raw from its quadrature lines, with the core's 1351 emulation turned off for its port (`$D61B`); same position and click variables as `mouse.asm`, prefixed `amouse_` |
-| `video_fcm.asm` | dma | 320x200 Full Colour framebuffers (double-buffered, optional static HUD rows), palette, `fcm_present` / `fcm_irq` (hooked automatically), `fcm_clear`, full-screen picture screen |
-| `fcm640.asm` | dma | 640-wide bitmap screens: 640x200 or 640x400 (`F640_ROWS` 25 / 50), 256 colours (Full Colour Mode, 8x8 cells) or 16 (`F640_NCM` = 1: 4 bits a pixel, 16x8 cells; `F640_NCM_BANK` the palette bank). Two framebuffers of `F640_SIZE` bytes (128,000 / 256,000 / 64,000 / 128,000; row-major cells; defaults in the file's header), `f640_init`, `f640_show`, `f640_clear`, `f640_row` + `#F640_PUT` (256 colours: write a scan line pixel by pixel), `f640_palette` (256 entries from three tables), `f640_copy10` (buffer 1 to 0). Needs `f640_ptr` (dword) and `f640_pal_r/g/b` (words) on the project's base page. The buffers can be anywhere (`F640_BUF0/1`: buffer 1 in attic is drawn into, then shown with `f640_copy10`), and so can the screen RAMs (`F640_SCR0/1`, default `$12000` / `$13000` in bank 1, which leaves bank 0 to the program). A buffer in `$20000-$3FFFF` needs `rom_unprotect` first |
-| `draw640.asm` | fcm640, font8, `dma_init` (the DMA list address bank 0) | Drawing into the fcm640 framebuffer (any of its four modes; y is a word), clipped to `d6_cx0..d6_cy1`: `d6_plot`, `d6_fill` (by DMA: one fill a cell, or one down each byte column of a part cell; NCM: a lone nibble at either end read, changed and written), `d6_hline` / `d6_vline` (one-row / one-column fills), `d6_frame`, `d6_line` (signed ends, clipped per pixel unless both ends are inside; `d6_line_in` when the caller knows they are), `d6_inside`, `d6_text` / `d6_char` (8x8 ASCII at any pixel row, transparent or on a colour), `d6_bits` (8 pixels from a bit pattern), `d6_copy` (a run of pixels from anywhere, `$ff` optionally see-through), `d6_addr`. Font: `D6_FONT` (default `font8`) |
-| `font8.asm` | - | An 8x8 font, ASCII 32-127, bit 7 = the left pixel (the IBM PC CGA ROM font, public domain) |
-| `blit.asm` | dma, video_fcm | `blit_sprite`: column-major FCM sprites, transparent, clipped, bounding boxes |
-| `vblit.asm` | dma, video_fcm | `vblit_sprite`: sprites of any size up to 255x255 (tables from a build tool, trimmed to the opaque box), from any chip-RAM or attic address; anchor-relative, clipped, `vb_clip` right edge for side panels |
-| `fcm_text.asm` | video_fcm | `ftext_draw` / `ftext_centre` / `ftext_char` / `ftext_dec`: 8x8 text at any pixel position in the back buffer, any palette colour, optional drop shadow, multi-line (13). Font: `FTEXT_FONT`, 64 screen-code glyphs |
-| `fcm_cache.asm` | dma, video_fcm | `cache_restore` / `cache_save`: keep a scene's static background in attic and restore it with one DMA copy a frame, instead of redrawing it |
-| `sprite_touch.asm` | blit | `sprite_touch`: pixel-exact collision of two sprites at an offset (like hardware sprite collisions), reading only their bounding boxes' overlap |
-| `draw.asm` | dma, video_fcm | `draw_plot`, `draw_peek` (read a pixel), `draw_vline` (one DMA), `draw_hline` (one address, then a byte a pixel; x0 signed), `draw_rect`, `draw_fill`, `draw_line`, `draw_circle`, `draw_disc` |
-| `draw_shapes.asm` | draw | From deluxepaint65, on the hardware multiplier and divider, every run one `draw_hline`: `draw_flood` (scanline flood fill; a stack of `DS_FLOOD_MAX` seeds, default 255, `.weak`; carry set = it overflowed and part may be unfilled), `draw_ellipse` / `draw_ellipse_fill` (radii `draw_rx` / `draw_ry`; outlines closed and symmetric, so a flood fill inside stays in), `draw_poly` / `draw_poly_fill` (`draw_vcount` vertices at `draw_vptr`, 3 bytes each; even-odd fill, concave and crossing shapes), `draw_gradient` (a rectangle stepping from palette index `draw_col` to `draw_col2`, down or across: `draw_gdir`), `draw_pal_ramp` (palette entries between two RGB colours). About 3.4 KB (765 bytes of it the flood stack, `DS_FLOOD_STACK` moves it). `private/examples/shapesdemo.asm` |
-| `c64gfx.asm` | dma, blit, video_fcm | `c64_sprite`, `c64_charset`, `c64_koala`: C64 graphics to Full Colour |
-| `hwsprite.asm` | – | The VIC-IV's 8 hardware sprites: `hws_init` (16-bit pointers, Xemu/hardware detection), `hws_shape`, `hws_place` (screen coordinates, all high bits, hardware X correction; with V400 on, y counts 400 lines and is halved for the sprite), `hws_on`/`off`, `hws_colour`, `is_real_hw`. VIC-IV extras: `hws_full_colour` (16 colours, 16 px wide), `hws_height` (tall sprites), `hws_pal_bank` / `hws_pal_edit` (a palette bank of their own; `hws_screen_bank`). `hws_from_bitmap`: 16-colour sprite data from 256-colour pixels anywhere (a tile, part of a framebuffer, attic): any width up to 16, any height up to 64, a pixel step (2 for art drawn two screen pixels to one in H640), a row stride and a colour table; the rest see-through |
-| `v400.asm` | dma | 640x400 (H640 + V400, 80 x 50 cells): `v4_chars_init` (full-colour characters in every cell, `v4_char_put`, `v4_chars_fill`: tiles), `v4_fb_init` (256-colour framebuffer, 256,000 bytes from `$20000`: needs `rom_unprotect`; `v4_fb_clear`, `v4_plot`), `v4_ncm_init` (16 colours a 16x8 cell, 128,000 bytes; `v4_ncm_clear`, `v4_ncm_plot`, `v4_ncm_cellbank`). For 80x50 text: `text.asm` with `text_rows` = 50. `private/examples/v400demo.asm` shows all four |
-| `text.asm` | dma | 40 or 80 column (25 or 50 rows: `text_rows`) text console without the KERNAL: `text_init`, `text_clear`, `text_goto`, `putc`, `puts`, `#PRINT`, `put_hex`, `put_dec`; scrolls by DMA |
-| `gui/` | fcm640, draw640, font8, dma, mouse, hwsprite, keyboard | A Windows 95-style GUI on the 640x200 or 640x400 screen, 256 or 16 colours (fcm640's settings): windows, menus, buttons, text boxes and areas, lists, drop-downs, text views (links, bold, buttons), skins, cut and paste. See `src/lib/gui/README.md`; `private/examples/guidemo.asm` is a small program using it (`-D GD_ROWS=50`, `-D GD_NCM=1`). Shared with MegaNet, but the template's copy is ahead: y and heights are words here (see the GUI README) |
-| `rrb.asm` | dma | RRB (raster rewrite buffer) software sprites: the VIC-IV draws any number of objects itself over a 16-bit character screen (FCM / NCM / text background cells from a template, then GOTOX overlay slots each row), double-buffered. `rrb_init`, `rrb_bg_set` (a background cell), `rrb_begin` (a frame: template copied in by DMA), `rrb_put` (one object row at pixel X), `rrb_put_obj` (a whole object at pixel X/Y), `rrb_make_shifts` (FCM characters for the 8 vertical pixel offsets, optional palette offset for recoloured copies), `rrb_flip` / `rrb_present` (with `rrb_textx`, a fine scroll shown in the same frame), `rrb_irq` (call from the frame hook). The test disk's part 3 (`asm/rrbdemo.asm` in mega65-emu) shows 24 objects over a plasma |
-| `tilemap.asm` | dma, rrb | A sideways-scrolling character map wider than the screen, in attic, under RRB objects: `tm_init`, `tm_follow` (camera with a dead zone, kept in the map), `tm_clamp`, `tm_draw` (the 41 visible cells a row by DMA into the back buffer, fine scroll into `rrb_textx`), `tm_origin` (world x to RRB x). Needs `RRB_COLS = 41`. See "Platform games" |
-| `tilecoll.asm` | – | Tile collision, one byte per 16x16 cell: empty, solid, one-way platforms, slopes (16-byte height profiles), and game-defined solid / non-solid values. `tc_cell` (with a `tc_override` hook for timed changes), `tc_set`, `tc_wall`, `tc_ceiling`, `tc_floor_pt`, `tc_ground` (swept floor probe with ground snap: no falling through floors, follows slopes) |
-| `actors.asm` | tilecoll, tilemap, rrb | An actor pool (player, enemies, items): 16.8 positions, 8.8 velocities, update / draw routines by type, `act_spawn`, `act_free`, `act_update_all` (wakes actors as the camera reaches them), `act_draw_all`, `act_move` (gravity, walls, floors, slopes, ceilings, the bumped cell), `act_walk` (patrol, turning at walls and optionally at ledges), `act_overlap`, `act_stomp` (stomp or hurt, from last tick's feet) |
-| `plat.asm` | actors, input | Platformer player controller: acceleration, friction, skid, a jump as high as fire is held, coyote time, jump buffer (`pl_control`, `pl_latch`, `pl_reset`); tunings `.weak` |
-| `tileset.asm` | dma | MCTS tilesets (`docs/TILESET_FORMAT.md`, built by `tools/mcts.py`) kept in attic: `tset_open` (checks the file, indexes tiles by ID), `tset_find` (size and attic address by ID), `tset_copy` (a tile's characters to any address by DMA), `tset_palette` (the file's colours to the VIC). Load the file at boot with `load_to_attic` to `TSET_ATTIC`. `private/examples/tsetdemo.asm` |
-| `palette.asm` | video_fcm | `pal_set`, `pal_set_level` (brightness 0-255), `pal_fade_out` / `pal_fade_in` |
-| `iff.asm` | kstream (or your own byte routines: `IFF_KSTREAM` = 0) | IFF ILBM pictures (Deluxe Paint .iff/.lbm), load and save after the takeover: `iff_load` (or `iff_read_head`, look at the size, then `iff_read_body`), `iff_save` (ByteRun1 or uncompressed; the BODY size is counted in a first pass). 1-8 bitplanes, width up to `IFF_MAX_W` (default 320, `.weak`, at most 2032), any height. Pixels go to / come from a row-major buffer anywhere in chip RAM or attic (`IFF_LINEAR`: 28-bit `iff_addr`, `iff_stride`), a video_fcm framebuffer (`IFF_FCM`, `iff_fcm_target`) or your routine a row at a time (`IFF_HOOK`); loading crops to `iff_clip_w` x `iff_clip_h`. Palette `iff_pal`: 256 8-bit RGB entries laid out as `pal_src` wants (`iff_pal_show`, `iff_pal_grab`). The parts on their own: `iff_unpack` / `iff_pack` (ByteRun1 rows), `iff_planar_to_chunky` / `iff_chunky_to_planar`. Errors: carry set, A = `IFF_ERR_*`. Chunks other than BMHD, CMAP, BODY are skipped (no HAM/EHB). The caller opens and closes the file (`kst_open` "NAME,P,R" / "@0:NAME,P,W"). Buffers in section `bss` (about 1.4 KB). With video_fcm, move its screen RAMs off `$1000` (kstream's trampoline is at `$1600`). `private/examples/iffdemo.asm` |
-| `audio.asm` | – | `audio_init` (mixer routing), `audio_play` / `audio_stop` (samples on any channel), `stream_start` / `stream_frame` (long 8-bit or packed 4-bit audio from attic) |
-| `sid.asm` | – | `sid_init`, `sfx_play`, `sfx_frame`: table-driven SID effects (`SFX_PRIO` = 1: `sfx_prio` stops a jump cutting off a jingle); `SID_MIRROR` = a second SID's address sends every write there too, for both speakers. Music: `mus_play` / `mus_stop` / `mus_tick` / `mus_live`, a 1-3 voice event sequencer (frames, a note per voice; rests, holds, a loop point) with a semitone table |
-| `rtc.asm` | – | `rtc_read`: time and date in binary, 24-hour, validated (handles Xemu's binary month) |
-| `fixed.asm` | – | 16.16 signed fixed point on the 32-bit Q register: `fmul`, `fdiv`, `fsqrt` (exact floor, Newton on the divider), `ppow` (Phong powers); `#MOVQ #ADDQ #SUBQ #NEGQ #FMUL #FDIV`, vector `#VADD #VSUB #VSCALE #DOT`, the Q shifts 64tass lacks (`#ASLQ_Q` ...), compare-and-branch segments (`#BGTQ #BLEQ #BLTQ #BEQZ #BNEZ`), `#ABSQ`, `#DBLQ`, `FX(v)` for tables. Include `lib/fixed_zp.asm` inside the project's base-page block (39 bytes) |
-| `fixtrig.asm` | fixed | `fsin_deg` / `fcos_deg`: sine and cosine of an angle in degrees (16.16), whole degrees from a table and linear in between. `FT_PTR`: a base-page word it may change (default `ptr0`) |
-| `math.asm` | – | `mul16`, `div16` (hardware), `rand`, `rand_seed_hw` (hardware RNG, bounded wait) |
+| `core/system.asm` | – | `#TAKEOVER` (macro), `irq_install` + `irq_hook` (per-frame routine), `wait_frame`, `rom_unprotect`, `tick50` (carry clear = run a game tick this frame: skips one frame in six on NTSC, so logic and music keep PAL speed) |
+| `core/dma.asm` | – | `#DMA_RUN list`, `dma_job` / `dma_go`, `dma_fill`, `dma_copy_far` (28-bit, splits at 1 MB boundaries), `dma_blit` list |
+| `core/overlay.asm` | dma, loader | Code overlays: more program than fits below `$D000`. `ovl_boot_load` (boot: every `OVLn` file into attic), `ovl_init`, `ovl_load` (one DMA into the window), `ovl_reload` (after disk calls), `#FAR OVL_X, routine` (call into another overlay and back, both keeping their variables; nests). See "Overlays" below |
+| `core/rtc.asm` | – | `rtc_read`: time and date in binary, 24-hour, validated (handles Xemu's binary month) |
+| `core/fixed.asm` | – | 16.16 signed fixed point on the 32-bit Q register: `fmul`, `fdiv`, `fsqrt` (exact floor, Newton on the divider), `ppow` (Phong powers); `#MOVQ #ADDQ #SUBQ #NEGQ #FMUL #FDIV`, vector `#VADD #VSUB #VSCALE #DOT`, the Q shifts 64tass lacks (`#ASLQ_Q` ...), compare-and-branch segments (`#BGTQ #BLEQ #BLTQ #BEQZ #BNEZ`), `#ABSQ`, `#DBLQ`, `FX(v)` for tables. Include `lib/core/fixed_zp.asm` inside the project's base-page block (39 bytes) |
+| `core/fixtrig.asm` | fixed | `fsin_deg` / `fcos_deg`: sine and cosine of an angle in degrees (16.16), whole degrees from a table and linear in between. `FT_PTR`: a base-page word it may change (default `ptr0`) |
+| `core/math.asm` | – | `mul16`, `smul16` (signed: sign-extends both, so MULTOUT is the signed product), `smul16_7` (signed, >> 7: rotations by sines scaled by 128), `div16` (hardware), `rand`, `rand_seed_hw` (hardware RNG, bounded wait) |
+
+### `files/`: loading at boot, files after the takeover, SD card, packed assets, pictures, tilesets
+
+| Module | Needs | Gives |
+|--------|-------|-------|
+| `files/loader.asm` | dma | Boot-time KERNAL loading: `load_file` (to chip RAM), `load_to_attic` (through a staging buffer), `mount_d81` (HYPPO, D81 from the SD card), `print` |
+| `files/unpack.asm` | loader, dma | Boot-time `load_packed_to_attic`: files packed by `tools/pack.py` (zero runs; graphics often halve), unpacked through chip RAM into attic. `unpack` on its own |
+| `files/manifest.asm` | loader, unpack, dma | Boot-time `load_manifest`: loads every file in `src/gen/manifest.asm` (written by `tools/m65assets.py` `write_manifest`) to its attic address; `manifest_hook` per file (progress dots). Include `gen/manifest.asm` too |
+| `files/kfile.asm` | – | `kfile_save` / `kfile_load` **after** the takeover (high scores, save games), through a KERNAL trampoline below `$2000`. `kfile_capture` must run at boot. |
+| `files/sdfile.asm` | dma | The SD card's folders and files through HYPPO, before or after the takeover (no KERNAL): `sd_cd` (a path, any case), `sd_opendir` / `sd_readdir` / `sd_closedir` (entries at `SD_DIRENT`), `sd_find` / `sd_find_path` (long or 8.3 name), `sd_chdir`, `sd_load` (a whole file to chip RAM or attic), `sd_root`. Read only: HYPPO can't write files. In Xemu, `-hdosvirt -hdosdir DIR` |
+| `files/kstream.asm` | – | SEQ and PRG files of any size **after** the takeover, a block at a time: `kst_open`, `kst_read`, `kst_write`, `kst_close`, `kst_status`, `kst_command` (DOS commands), `kst_getc` (a byte at a time), `kst_exists`, `kst_remove`, `kst_name_put`, `kst_present`, and `kst_dev` for the drive; directories (open `$`). `kst_to_basic` returns to READY. `kst_capture` must be the first call at boot. Its trampoline is `kstream_tramp.asm`. Options: `KS_SRC_OUT` (the trampoline's source in section `ks_src`, for under the variables) and `KS_LOWSAVE` (`$0200-$15FF` the program's after `kst_low_take`): see "More room in bank 0" |
+| `files/tileset.asm` | dma | MCTS tilesets (`docs/TILESET_FORMAT.md`, built by `tools/mcts.py`) kept in attic: `tset_open` (checks the file, indexes tiles by ID), `tset_find` (size and attic address by ID), `tset_copy` (a tile's characters to any address by DMA), `tset_palette` (the file's colours to the VIC). Load the file at boot with `load_to_attic` to `TSET_ATTIC`. `private/examples/tsetdemo.asm` |
+| `files/iff.asm` | kstream (or your own byte routines: `IFF_KSTREAM` = 0) | IFF ILBM pictures (Deluxe Paint .iff/.lbm), load and save after the takeover: `iff_load` (or `iff_read_head`, look at the size, then `iff_read_body`), `iff_save` (ByteRun1 or uncompressed; the BODY size is counted in a first pass). 1-8 bitplanes, width up to `IFF_MAX_W` (default 320, `.weak`, at most 2032), any height. Pixels go to / come from a row-major buffer anywhere in chip RAM or attic (`IFF_LINEAR`: 28-bit `iff_addr`, `iff_stride`), a video_fcm framebuffer (`IFF_FCM`, `iff_fcm_target`) or your routine a row at a time (`IFF_HOOK`); loading crops to `iff_clip_w` x `iff_clip_h`. Palette `iff_pal`: 256 8-bit RGB entries laid out as `pal_src` wants (`iff_pal_show`, `iff_pal_grab`). The parts on their own: `iff_unpack` / `iff_pack` (ByteRun1 rows), `iff_planar_to_chunky` / `iff_chunky_to_planar`. Errors: carry set, A = `IFF_ERR_*`. Chunks other than BMHD, CMAP, BODY are skipped (no HAM/EHB). The caller opens and closes the file (`kst_open` "NAME,P,R" / "@0:NAME,P,W"). Buffers in section `bss` (about 1.4 KB). With video_fcm, move its screen RAMs off `$1000` (kstream's trampoline is at `$1600`). `private/examples/iffdemo.asm` |
+
+### `input/`: joysticks, keys, mice
+
+| Module | Needs | Gives |
+|--------|-------|-------|
+| `input/input.asm` | – | `read_input`: both joysticks, cursor keys, WASD, SPACE/RETURN fire, RUN/STOP, F1/F3/F5/F7 (`key_extra` / `key_new`); `joy`/`joy_new`, `dbg_joy`. Each source alone too, for two players: `joy_port1`, `joy_port2`, `joy_keys`. A port-1 joystick doesn't type phantom keys (`joy_key_mask`) |
+| `input/keyboard.asm` | – | `key_get` / `key_wait` / `key_flush`: typed keys from the `$D610` hardware queue (for text entry); `dbg_keys` injection |
+| `input/mouse.asm` | – | `mouse_init` / `mouse_poll`: 1351 mouse in either port, clamped position (`mouse_x` and `mouse_y` are words: `MOUSE_MAX_Y` = 399 at 640x400), debounced click and release edges. Also reads an Amiga mouse, which the core shows as a 1351 by default |
+| `input/amouse.asm` | – | `amouse_init` / `amouse_sample` (often) / `amouse_poll` (once a frame) / `amouse_done`: an Amiga mouse read raw from its quadrature lines, with the core's 1351 emulation turned off for its port (`$D61B`); same position and click variables as `mouse.asm`, prefixed `amouse_` |
+
+### `video/`: screen modes, palettes, hardware and RRB sprites
+
+| Module | Needs | Gives |
+|--------|-------|-------|
+| `video/video_fcm.asm` | dma | 320x200 Full Colour framebuffers (double-buffered, optional static HUD rows), palette, `fcm_present` / `fcm_irq` (hooked automatically), `fcm_clear`, full-screen picture screen |
+| `video/fcm640.asm` | dma | 640-wide bitmap screens: 640x200 or 640x400 (`F640_ROWS` 25 / 50), 256 colours (Full Colour Mode, 8x8 cells) or 16 (`F640_NCM` = 1: 4 bits a pixel, 16x8 cells; `F640_NCM_BANK` the palette bank). Two framebuffers of `F640_SIZE` bytes (128,000 / 256,000 / 64,000 / 128,000; row-major cells; defaults in the file's header), `f640_init`, `f640_show`, `f640_clear`, `f640_row` + `#F640_PUT` (256 colours: write a scan line pixel by pixel), `f640_palette` (256 entries from three tables), `f640_copy10` (buffer 1 to 0). Needs `f640_ptr` (dword) and `f640_pal_r/g/b` (words) on the project's base page. The buffers can be anywhere (`F640_BUF0/1`: buffer 1 in attic is drawn into, then shown with `f640_copy10`), and so can the screen RAMs (`F640_SCR0/1`, default `$12000` / `$13000` in bank 1, which leaves bank 0 to the program). A buffer in `$20000-$3FFFF` needs `rom_unprotect` first |
+| `video/hwsprite.asm` | – | The VIC-IV's 8 hardware sprites: `hws_init` (16-bit pointers, Xemu/hardware detection), `hws_shape`, `hws_place` (screen coordinates, all high bits, hardware X correction; with V400 on, y counts 400 lines and is halved for the sprite), `hws_on`/`off`, `hws_colour`, `is_real_hw`. VIC-IV extras: `hws_full_colour` (16 colours, 16 px wide), `hws_height` (tall sprites), `hws_pal_bank` / `hws_pal_edit` (a palette bank of their own; `hws_screen_bank`). `hws_from_bitmap`: 16-colour sprite data from 256-colour pixels anywhere (a tile, part of a framebuffer, attic): any width up to 16, any height up to 64, a pixel step (2 for art drawn two screen pixels to one in H640), a row stride and a colour table; the rest see-through |
+| `video/v400.asm` | dma | 640x400 (H640 + V400, 80 x 50 cells): `v4_chars_init` (full-colour characters in every cell, `v4_char_put`, `v4_chars_fill`: tiles), `v4_fb_init` (256-colour framebuffer, 256,000 bytes from `$20000`: needs `rom_unprotect`; `v4_fb_clear`, `v4_plot`), `v4_ncm_init` (16 colours a 16x8 cell, 128,000 bytes; `v4_ncm_clear`, `v4_ncm_plot`, `v4_ncm_cellbank`). For 80x50 text: `text.asm` with `text_rows` = 50. `private/examples/v400demo.asm` shows all four |
+| `video/text.asm` | dma | 40 or 80 column (25 or 50 rows: `text_rows`) text console without the KERNAL: `text_init`, `text_clear`, `text_goto`, `putc`, `puts`, `#PRINT`, `put_hex`, `put_dec`; scrolls by DMA |
+| `video/rrb.asm` | dma | RRB (raster rewrite buffer) software sprites: the VIC-IV draws any number of objects itself over a 16-bit character screen (FCM / NCM / text background cells from a template, then GOTOX overlay slots each row), double-buffered. `rrb_init`, `rrb_bg_set` (a background cell), `rrb_begin` (a frame: template copied in by DMA), `rrb_put` (one object row at pixel X), `rrb_put_obj` (a whole object at pixel X/Y), `rrb_make_shifts` (FCM characters for the 8 vertical pixel offsets, optional palette offset for recoloured copies), `rrb_flip` / `rrb_present` (with `rrb_textx`, a fine scroll shown in the same frame), `rrb_irq` (call from the frame hook). The test disk's part 3 (`asm/rrbdemo.asm` in mega65-emu) shows 24 objects over a plasma |
+| `video/palette.asm` | video_fcm | `pal_set`, `pal_set_level` (brightness 0-255), `pal_fade_out` / `pal_fade_in`. Filling the master table: `pal_reset` (the default C64 colours), `pal_read` (hardware entries back into it, so colours another module set fade with the rest), `pal_rainbow` (a smooth rainbow over any run of entries, with a phase for colour cycling; `PAL_RAINBOW` = 1, 768 bytes of tables) |
+
+### `draw/`: drawing into framebuffers: shapes, sprites, text, fonts
+
+| Module | Needs | Gives |
+|--------|-------|-------|
+| `draw/draw640.asm` | fcm640, font8, `dma_init` (the DMA list address bank 0) | Drawing into the fcm640 framebuffer (any of its four modes; y is a word), clipped to `d6_cx0..d6_cy1`: `d6_plot`, `d6_fill` (by DMA: one fill a cell, or one down each byte column of a part cell; NCM: a lone nibble at either end read, changed and written), `d6_hline` / `d6_vline` (one-row / one-column fills), `d6_frame`, `d6_line` (signed ends, clipped per pixel unless both ends are inside; `d6_line_in` when the caller knows they are), `d6_inside`, `d6_text` / `d6_char` (8x8 ASCII at any pixel row, transparent or on a colour), `d6_bits` (8 pixels from a bit pattern), `d6_copy` (a run of pixels from anywhere, `$ff` optionally see-through), `d6_addr`. Font: `D6_FONT` (default `font8`) |
+| `draw/font8.asm` | - | An 8x8 font, ASCII 32-127, bit 7 = the left pixel (the IBM PC CGA ROM font, public domain) |
+| `draw/blit.asm` | dma, video_fcm | `blit_sprite`: column-major FCM sprites, transparent, clipped, bounding boxes |
+| `draw/vblit.asm` | dma, video_fcm | `vblit_sprite`: sprites of any size up to 255x255 (tables from a build tool, trimmed to the opaque box), from any chip-RAM or attic address; anchor-relative, clipped, `vb_clip` right edge for side panels |
+| `draw/fcm_text.asm` | video_fcm | `ftext_draw` / `ftext_centre` / `ftext_char` / `ftext_dec`: 8x8 text at any pixel position in the back buffer, any palette colour, optional drop shadow, multi-line (13). `ftext_big` / `ftext_big_centre`: block letters, each font pixel a filled rectangle, with a colour step per glyph row for gradients (`FTEXT_BIG` = 1; needs draw). Font: `FTEXT_FONT`, 64 screen-code glyphs |
+| `draw/fcm_cache.asm` | dma, video_fcm | `cache_restore` / `cache_save`: keep a scene's static background in attic and restore it with one DMA copy a frame, instead of redrawing it |
+| `draw/sprite_touch.asm` | blit | `sprite_touch`: pixel-exact collision of two sprites at an offset (like hardware sprite collisions), reading only their bounding boxes' overlap |
+| `draw/draw.asm` | dma, video_fcm | `draw_plot`, `draw_peek` (read a pixel), `draw_vline` (one DMA), `draw_hline` (one address, then a byte a pixel; x0 signed), `draw_rect`, `draw_fill`, `draw_line`, `draw_line_in` (both ends on the buffer: about 4x faster, stepping one pointer through the column-major buffer), `draw_circle`, `draw_disc` |
+| `draw/draw_shapes.asm` | draw | From deluxepaint65, on the hardware multiplier and divider, every run one `draw_hline`: `draw_flood` (scanline flood fill; a stack of `DS_FLOOD_MAX` seeds, default 255, `.weak`; carry set = it overflowed and part may be unfilled), `draw_ellipse` / `draw_ellipse_fill` (radii `draw_rx` / `draw_ry`; outlines closed and symmetric, so a flood fill inside stays in), `draw_poly` / `draw_poly_fill` (`draw_vcount` vertices at `draw_vptr`, 3 bytes each; even-odd fill, concave and crossing shapes), `draw_gradient` (a rectangle stepping from palette index `draw_col` to `draw_col2`, down or across: `draw_gdir`), `draw_pal_ramp` (palette entries between two RGB colours). About 3.4 KB (765 bytes of it the flood stack, `DS_FLOOD_STACK` moves it). `private/examples/shapesdemo.asm` |
+| `draw/c64gfx.asm` | dma, blit, video_fcm | `c64_sprite`, `c64_charset`, `c64_koala`: C64 graphics to Full Colour |
+
+### `sound/`: audio DMA and SID
+
+| Module | Needs | Gives |
+|--------|-------|-------|
+| `sound/audio.asm` | – | `audio_init` (mixer routing), `audio_play` / `audio_stop` (samples on any channel), `stream_start` / `stream_frame` (long 8-bit or packed 4-bit audio from attic) |
+| `sound/sid.asm` | – | `sid_init`, `sfx_play`, `sfx_frame`: table-driven SID effects (`SFX_PRIO` = 1: `sfx_prio` stops a jump cutting off a jingle); `SID_MIRROR` = a second SID's address sends every write there too, for both speakers. Music: `mus_play` / `mus_stop` / `mus_tick` / `mus_live`, a 1-3 voice event sequencer (frames, a note per voice; rests, holds, a loop point) with a semitone table |
+
+### `game/`: platform-game modules
+
+| Module | Needs | Gives |
+|--------|-------|-------|
+| `game/tilemap.asm` | dma, rrb | A sideways-scrolling character map wider than the screen, in attic, under RRB objects: `tm_init`, `tm_follow` (camera with a dead zone, kept in the map), `tm_clamp`, `tm_draw` (the 41 visible cells a row by DMA into the back buffer, fine scroll into `rrb_textx`), `tm_origin` (world x to RRB x). Needs `RRB_COLS = 41`. See "Platform games" |
+| `game/tilecoll.asm` | – | Tile collision, one byte per 16x16 cell: empty, solid, one-way platforms, slopes (16-byte height profiles), and game-defined solid / non-solid values. `tc_cell` (with a `tc_override` hook for timed changes), `tc_set`, `tc_wall`, `tc_ceiling`, `tc_floor_pt`, `tc_ground` (swept floor probe with ground snap: no falling through floors, follows slopes) |
+| `game/actors.asm` | tilecoll, tilemap, rrb | An actor pool (player, enemies, items): 16.8 positions, 8.8 velocities, update / draw routines by type, `act_spawn`, `act_free`, `act_update_all` (wakes actors as the camera reaches them), `act_draw_all`, `act_move` (gravity, walls, floors, slopes, ceilings, the bumped cell), `act_walk` (patrol, turning at walls and optionally at ledges), `act_overlap`, `act_stomp` (stomp or hurt, from last tick's feet) |
+| `game/plat.asm` | actors, input | Platformer player controller: acceleration, friction, skid, a jump as high as fire is held, coyote time, jump buffer (`pl_control`, `pl_latch`, `pl_reset`); tunings `.weak` |
+
+### `gui/`: a Windows 95-style GUI
+
+| Module | Needs | Gives |
+|--------|-------|-------|
+| `gui/` | fcm640, draw640, font8, dma, mouse, hwsprite, keyboard | A Windows 95-style GUI on the 640x200 or 640x400 screen, 256 or 16 colours (fcm640's settings): windows, menus, buttons, text boxes and areas, lists, drop-downs, text views (links, bold, buttons), skins, cut and paste. `gui/autopilot.asm` drives it from a script (glide, click, drag, type: attract modes, tours, tests). See `src/lib/gui/README.md`; `private/examples/guidemo.asm` is a small program using it (`-D GD_ROWS=50`, `-D GD_NCM=1`). Shared with MegaNet, but the template's copy is ahead: y and heights are words here (see the GUI README) |
 
 For a DOS-style text interface (80x25 or 80x50; menus, dialogs, a file dialog, mouse, per-cell colours), see `src/lib/tui/README.md`.
 
@@ -90,7 +130,7 @@ Override any default by defining the symbol before the `.include` (the defaults 
 | Background cache | `$8100000` | `fcm_cache.asm`, 64,000 bytes. Not in bank 1: `$1F800`-`$1FFFF` is colour RAM |
 | Attic | `$8000000`-`$87FFFFF` | 8 MB |
 
-Base page: `lib/zp.asm` uses `$02` to about `$44`; the project continues from `LIB_ZP_END`.
+Base page: `lib/core/zp.asm` uses `$02` to about `$44`; the project continues from `LIB_ZP_END`.
 Everything stays below `$90` while the KERNAL is in use, either at boot or during `kfile` calls.
 
 ## More room in bank 0
@@ -132,7 +172,7 @@ few bytes. None changes how the program behaves.
 
 ## Overlays
 
-`lib/overlay.asm` lets a program be bigger than chip RAM's `$2000`-`$CFFF`: a resident part
+`lib/core/overlay.asm` lets a program be bigger than chip RAM's `$2000`-`$CFFF`: a resident part
 that is always there, plus up to 16 overlays that take turns in one window (default
 `$8000`-`$CFFF`, 20 KB). It comes from Lightsource (8 overlays: ray tracer, parser,
 modeller, panel ...). `private/examples/ovldemo.asm` is a complete small example and test.
@@ -141,7 +181,7 @@ modeller, panel ...). `private/examples/ovldemo.asm` is a complete small example
    part's labels:
 
    ```
-   OVL_COUNT = 3                       ; (before including lib/overlay.asm)
+   OVL_COUNT = 3                       ; (before including lib/core/overlay.asm)
    OVL_GAME  = 0
            * = $1fff
            .dsection res               ; the resident part
@@ -154,7 +194,7 @@ modeller, panel ...). `private/examples/ovldemo.asm` is a complete small example
            .section res
            .word $2001                 ; the PRG's load address, then the BASIC stub
            ...
-           .include "lib/overlay.asm"
+           .include "lib/core/overlay.asm"
            .send res
 
            .section ovl0

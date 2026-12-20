@@ -1,6 +1,6 @@
 # lib/gui: Windows 95-style GUI for the MEGA65
 
-`gui.asm` is a self-contained windowing toolkit for lib/fcm640's 640-wide screens: 640x200 or
+`gui.asm` is a self-contained windowing toolkit for lib/video/fcm640's 640-wide screens: 640x200 or
 640x400, in 256 colours or 16 (see "Screens" below). It has overlapping windows with title bars, close boxes, dragging and a front-to-back order, plus buttons,
 labels, text boxes, password boxes, list boxes and text views, keyboard focus, and a two-sprite
 mouse pointer. It was written for MegaNet (a graphical BBS client), but nothing in it depends
@@ -15,7 +15,7 @@ again.
 
 ## Screens
 
-The GUI follows lib/fcm640's settings, defined before the includes:
+The GUI follows lib/video/fcm640's settings, defined before the includes:
 
 | `F640_ROWS` | `F640_NCM` | Screen | Framebuffer (default) | KERNAL after? |
 |---|---|---|---|---|
@@ -34,8 +34,8 @@ at 640x400 it opens a second window below line 256 with a Toast button.
 
 ## Needs
 
-`lib/fcm640.asm`, `lib/draw640.asm` (+ `lib/font8.asm`), `lib/dma.asm`, `lib/mouse.asm` (with
-`MOUSE_MAX_X = 639` defined before it), `lib/hwsprite.asm`, `lib/keyboard.asm`, and `lib/zp.asm`'s
+`lib/video/fcm640.asm`, `lib/draw/draw640.asm` (+ `lib/draw/font8.asm`), `lib/core/dma.asm`, `lib/input/mouse.asm` (with
+`MOUSE_MAX_X = 639` defined before it), `lib/video/hwsprite.asm`, `lib/input/keyboard.asm`, and `lib/core/zp.asm`'s
 `txt_ptr`, `tmp6` and `ptr1`. It puts its text buffers in `.section bss`: the program needs a
 `.dsection bss`.
 
@@ -282,7 +282,7 @@ and new lines as ever), into a text box the line breaks become spaces.
 ## Keeping data out of the resident part
 
 Two data files can live in attic instead of the resident program, when the program has
-overlays (lib/overlay.asm) and is short of room:
+overlays (lib/core/overlay.asm) and is short of room:
 
 | Setting | File | What | Resident instead |
 |---|---|---|---|
@@ -302,6 +302,46 @@ is swapped in for the call; its variables survive):
 | `GUI_GRID_FAR = 1`, `GUI_GRID_OVL` | `grid_draw.asm` | drawing the grid gadget |
 | `GUI_SHAPES_OUT = 1` | `shapes.asm` | the pointer's 64-byte-aligned sprites: the project includes them where their padding is fixed (straight after its entry point), not at the end of gui.asm, where it moves with every code change |
 | `GUI_VIEW_CLICK = 1` (`GUI_VIEW_FAR = 1`, `GUI_VIEW_OVL`) | `view_click.asm` | clickable links in text views: a click on a line with a link mark (character 3) sends `GE_SELECT` with value line * 128 + character cell; the program (MegaNet: the server) works out the link |
+
+## Autopilot: driving the GUI from a script
+
+`autopilot.asm` (include it after `gui.asm`; it needs `lib/input/keyboard.asm`) plays a
+script of pointer moves, clicks, drags and typing into the GUI, through the same
+injected-event hook the tests use (`gui_dbg_ev`). Use it for attract modes, guided tours,
+demos and repeatable tests. The pointer glides an eighth of the way each frame
+(`AP_GLIDE_SHIFT`), so it looks like a hand on the mouse.
+
+```
+        lda #<320                       ; where the pointer starts
+        sta ap_x
+        lda #>320
+        sta ap_x+1
+        ...                             ; ap_y the same
+        lda #<script
+        ldx #>script
+        jsr ap_start
+loop:   jsr ap_step                     ; once a frame, before gui_update
+        jsr gui_update
+        ...
+        lda ap_done                     ; 1 once the script has ended
+        beq loop
+
+script: #AP_WAIT 50
+        #AP_MOVE 140, 60                ; glide to a text box
+        #AP_CLICK
+        #AP_TYPE s_name                 ; types it, a key every ap_type_rate frames
+        #AP_MOVE 300, 60
+        #AP_CLICK                       ; press a button
+        #AP_DOWN                        ; drag a window by its title bar
+        #AP_MOVE 400, 200
+        #AP_UP
+        #AP_CALL my_routine             ; anything the mouse can't do
+        #AP_END
+```
+
+The program handles the events the script causes as it would a person's. When the script
+ends, `ap_step` stops injecting and the real mouse works again.
+`private/examples/megademo.asm` (part 6) runs a whole desktop this way.
 
 ## Not yet
 

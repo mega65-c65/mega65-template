@@ -1,5 +1,5 @@
 ;=======================================================================================
-; private/examples/iffdemo.asm - lib/iff.asm test: load, show, save, reload.
+; private/examples/iffdemo.asm - lib/files/iff.asm test: load, show, save, reload.
 ;
 ; Disk files: EARTH.IFF and TUT.IFF (320x200x8 ByteRun1 pictures from deluxepaint65).
 ;   1. EARTH.IFF -> video_fcm buffer A (IFF_FCM, iff_fcm_target), palette shown, shown.
@@ -21,7 +21,7 @@
 ;=======================================================================================
         .cpu "45gs02"
         .include "platform.asm"
-        .include "lib/zp.asm"
+        .include "lib/core/zp.asm"
         .include "zp.asm"
 
         .weak
@@ -615,12 +615,12 @@ cl_y:           .byte 0
 cl_c:           .byte 0
 ifd_vars_end:
 
-        .include "lib/system.asm"
-        .include "lib/dma.asm"
-        .include "lib/video_fcm.asm"
-        .include "lib/kstream.asm"
+        .include "lib/core/system.asm"
+        .include "lib/core/dma.asm"
+        .include "lib/video/video_fcm.asm"
+        .include "lib/files/kstream.asm"
 iff_start:
-        .include "lib/iff.asm"
+        .include "lib/files/iff.asm"
 iff_end:
 
         .section bss

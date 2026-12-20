@@ -49,7 +49,7 @@ POT_P1X                 = $D620         ; 1351 mouse / paddles, port 1
 POT_P1Y                 = $D621
 POT_P2X                 = $D622         ; port 2
 POT_P2Y                 = $D623
-RTC_BASE                = $FFD7110      ; real-time clock (BCD; see lib/rtc.asm)
+RTC_BASE                = $FFD7110      ; real-time clock (BCD; see lib/core/rtc.asm)
 HWRNG                   = $D7EF         ; hardware random number; ready = $D7FE bit 7
 HWRNG_READY             = $D7FE
 COLOUR_RAM              = $FF80000

@@ -1,4 +1,4 @@
-"""Check that no overlay uses another overlay's labels directly (lib/overlay.asm).
+"""Check that no overlay uses another overlay's labels directly (lib/core/overlay.asm).
 
   python private/tools/ovl_check.py [src/main.asm] [--resident]
 

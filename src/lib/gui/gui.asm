@@ -1,6 +1,6 @@
 ;=======================================================================================
-; lib/gui/gui.asm - a Windows 95-style windowing toolkit for lib/fcm640.asm's screens
-; (640x200 or 640x400, 256 or 16 colours) drawn with lib/draw640.asm. Windows with title bars, close
+; lib/gui/gui.asm - a Windows 95-style windowing toolkit for lib/video/fcm640.asm's screens
+; (640x200 or 640x400, 256 or 16 colours) drawn with lib/draw/draw640.asm. Windows with title bars, close
 ; boxes, dragging and z-order; buttons, labels, text boxes, password boxes; a mouse
 ; pointer on two hardware sprites; keyboard focus and editing. See lib/gui/README.md.
 ;
@@ -71,13 +71,13 @@
 ; GGF_DEFAULT button), GE_CLOSE (close box), GE_KEY (a key no gadget used: ge_key, ge_gid =
 ; focused gadget or 0). Window ids and gadget ids are the program's (any byte).
 ;
-; Needs fcm640, draw640 (+ font8), dma, mouse, hwsprite, keyboard, and from lib/zp.asm
-; txt_ptr, tmp6, ptr1 (d6_p). Define MOUSE_MAX_X = 639 before including lib/mouse.asm
+; Needs fcm640, draw640 (+ font8), dma, mouse, hwsprite, keyboard, and from lib/core/zp.asm
+; txt_ptr, tmp6, ptr1 (d6_p). Define MOUSE_MAX_X = 639 before including lib/input/mouse.asm
 ; (and MOUSE_MAX_Y = 399 at 640x400).
 ; Tests inject mouse events through gui_dbg_ev / gui_dbg_evn (type, x lo, x hi, y lo, y hi)
 ; and keys through keyboard.asm's dbg_keys.
 ;
-; Screens (lib/fcm640's settings): 640x200 or 640x400 (F640_ROWS = 50), 256 colours or 16
+; Screens (lib/video/fcm640's settings): 640x200 or 640x400 (F640_ROWS = 50), 256 colours or 16
 ; (F640_NCM = 1: the GUI's colours are entries 0-15 anyway; icons and grid pictures should
 ; then use 0-15 too). Y coordinates and heights are words. The 640x200 pixel is twice as
 ; tall as wide, so horizontal lines are one pixel and vertical edges two where Windows 95

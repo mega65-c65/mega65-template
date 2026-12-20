@@ -1,5 +1,5 @@
 ;=======================================================================================
-; Project base-page variables, after the library's (lib/zp.asm). Keep below $90 if the
+; Project base-page variables, after the library's (lib/core/zp.asm). Keep below $90 if the
 ; program loads files with the KERNAL at boot.
 ;=======================================================================================
         .virtual LIB_ZP_END

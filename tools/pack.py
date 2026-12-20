@@ -1,4 +1,4 @@
-"""Zero-run packing for lib/unpack.asm: $00 n = n zero bytes (1-255), other bytes as is.
+"""Zero-run packing for lib/files/unpack.asm: $00 n = n zero bytes (1-255), other bytes as is.
 
   import pack; packed = pack.pack(data)
   python tools/pack.py IN OUT [--prg]     pack a file (--prg: prepend a 2-byte PRG header)

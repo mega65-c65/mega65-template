@@ -18,18 +18,18 @@ keyboard and mouse driven. It knows nothing about the application using it.
 | `tui_dialog.inc` | The dialog table format on its own: the constants and the `DLG` macros. `tui_dialog.asm` includes it; code that only builds tables for a `tui_dialog` elsewhere includes just this |
 | `tui_help.asm` | Help viewer: scrolling topics with links, from any chip-RAM bank |
 | `tui_help_defs.asm` | The `HLINK` macro, to assemble help text as a file of its own |
-| `tui_file.asm` | File dialog for Open and Save As: a list with file types, drives 8-11, subdirectories (`CBM` and `DIR`) and `..`. Needs `lib/kstream.asm` |
+| `tui_file.asm` | File dialog for Open and Save As: a list with file types, drives 8-11, subdirectories (`CBM` and `DIR`) and `..`. Needs `lib/files/kstream.asm` |
 
 Each file documents its routines at the top.
 
 Using it
 --------
 
-The library needs `lib/system.asm`, `lib/dma.asm`, `lib/mouse.asm` and `lib/hwsprite.asm`.
+The library needs `lib/core/system.asm`, `lib/core/dma.asm`, `lib/input/mouse.asm` and `lib/video/hwsprite.asm`.
 
 ```
         .include "platform.asm"
-        .include "lib/zp.asm"
+        .include "lib/core/zp.asm"
         .include "lib/tui/tui_zp.asm"       ; your own base page continues from TUI_ZP_END
         ...
         #TAKEOVER
@@ -51,16 +51,16 @@ loop:
         ...
         jmp loop
         ...
-        .include "lib/system.asm"
-        .include "lib/dma.asm"
-        .include "lib/mouse.asm"
-        .include "lib/hwsprite.asm"
+        .include "lib/core/system.asm"
+        .include "lib/core/dma.asm"
+        .include "lib/input/mouse.asm"
+        .include "lib/video/hwsprite.asm"
         .include "lib/tui/tui_screen.asm"
         .include "lib/tui/tui_event.asm"
         .include "lib/tui/tui_menu.asm"     ; these three only if you use them
         .include "lib/tui/tui_dialog.asm"
         .include "lib/tui/tui_help.asm"
-        .include "lib/tui/tui_file.asm"     ; after tui_dialog; needs lib/kstream.asm
+        .include "lib/tui/tui_file.asm"     ; after tui_dialog; needs lib/files/kstream.asm
         .include "lib/tui/tui_font.asm"
 ```
 

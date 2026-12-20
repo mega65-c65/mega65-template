@@ -1,5 +1,5 @@
 ;=======================================================================================
-; lib/tui/tui_zp.asm - base-page variables for the TUI. Include after lib/zp.asm; a project's
+; lib/tui/tui_zp.asm - base-page variables for the TUI. Include after lib/core/zp.asm; a project's
 ; own base-page variables continue from TUI_ZP_END.
 ;=======================================================================================
         .virtual LIB_ZP_END

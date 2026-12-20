@@ -1,13 +1,13 @@
 ;=======================================================================================
 ; platdemo.asm - a small platform game that uses the platformer modules together:
-;   lib/tilemap.asm   the level scrolls sideways under RRB objects (fine scroll + DMA rows)
-;   lib/tilecoll.asm  solid ground, slopes, one-way platforms, spikes, coins, ? blocks
-;   lib/actors.asm    the player and walking enemies (one that walks off ledges, one that
+;   lib/game/tilemap.asm   the level scrolls sideways under RRB objects (fine scroll + DMA rows)
+;   lib/game/tilecoll.asm  solid ground, slopes, one-way platforms, spikes, coins, ? blocks
+;   lib/game/actors.asm    the player and walking enemies (one that walks off ledges, one that
 ;                     turns at them), stomping, getting hurt
-;   lib/plat.asm      running with acceleration, a jump as high as fire is held, coyote
+;   lib/game/plat.asm      running with acceleration, a jump as high as fire is held, coyote
 ;                     time and a jump buffer
-;   lib/system.asm    tick50: the game runs at 50 ticks a second on PAL and NTSC
-;   lib/sid.asm       effects with priorities and a looping two-voice tune
+;   lib/core/system.asm    tick50: the game runs at 50 ticks a second on PAL and NTSC
+;   lib/sound/sid.asm       effects with priorities and a looping two-voice tune
 ; All graphics are made by the assembler from the functions below (no asset files), and
 ; the level is text (level_rows): a starting point for a real level format.
 ;
@@ -22,7 +22,7 @@
         .cpu "45gs02"
 
         .include "platform.asm"
-        .include "lib/zp.asm"
+        .include "lib/core/zp.asm"
         .include "zp.asm"
 
 ;---------------------------------------------------------------------------------------
@@ -61,7 +61,7 @@ T_COIN          = 8
 T_HUDCOIN       = 9
 T_NONE          = $ff
 
-C_SPIKE         = $03                   ; collision values (lib/tilecoll.asm)
+C_SPIKE         = $03                   ; collision values (lib/game/tilecoll.asm)
 C_COIN          = $04
 C_BLOCK         = $40
 C_USED          = $41
@@ -555,7 +555,7 @@ l_bl_n          = * - l_bl_char
 l_bl_cell_v:    .byte 0, 1, C_BLOCK, 2, C_SLOPE_R, C_SLOPE_L, C_SPIKE, C_COIN
 l_bl_tile:      .byte T_NONE, T_GROUND, T_BLOCK, T_ONEWAY, T_SLOPE_R, T_SLOPE_L, T_SPIKE, T_COIN
 
-; slope profiles: the surface's row in each pixel column (lib/tilecoll.asm)
+; slope profiles: the surface's row in each pixel column (lib/game/tilecoll.asm)
 slope_tab:
         .byte range(15, -1, -1)         ; profile 0 "/": 15 .. 0
         .byte range(16)                 ; profile 1 "\": 0 .. 15
@@ -654,7 +654,7 @@ sfx_ad:     .byte $08,  $08,  $08,  $08,  $0a
 sfx_sr:     .byte $80,  $a8,  $80,  $60,  $a8
 sfx_prio:   .byte 0,    1,    1,    1,    2
 
-; a looping two-voice tune (lib/sid.asm song format): note = octave * 12 + semitone + 1
+; a looping two-voice tune (lib/sound/sid.asm song format): note = octave * 12 + semitone + 1
 N_C2 = 25
 N_F2 = 30
 N_G2 = 32
@@ -773,15 +773,15 @@ level_rows:
         .cerror * - level_rows != LV_W * LV_H, "level_rows must be LV_H rows of LV_W characters"
 
 ;---------------------------------------------------------------------------------------
-        .include "lib/system.asm"
-        .include "lib/dma.asm"
-        .include "lib/input.asm"
-        .include "lib/rrb.asm"
-        .include "lib/tilemap.asm"
-        .include "lib/tilecoll.asm"
-        .include "lib/actors.asm"
-        .include "lib/plat.asm"
-        .include "lib/sid.asm"
+        .include "lib/core/system.asm"
+        .include "lib/core/dma.asm"
+        .include "lib/input/input.asm"
+        .include "lib/video/rrb.asm"
+        .include "lib/game/tilemap.asm"
+        .include "lib/game/tilecoll.asm"
+        .include "lib/game/actors.asm"
+        .include "lib/game/plat.asm"
+        .include "lib/sound/sid.asm"
 
         .dsection bss
         .cerror * > $cfff, "program overflows into I/O space at $D000"

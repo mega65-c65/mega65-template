@@ -31,8 +31,10 @@ first commit, so `private/`, `target/` and generated files stay out of the proje
 
 - **Use this build template.** `build.bat` assembles with the bundled `64tass.exe` and writes a D81 with
   the bundled `c1541.exe`. `run.bat` builds and launches Xemu. Keep this structure.
-- **Use the library in `src/lib/`** (see `src/lib/README.md`). Include only the modules the game
-  needs, rather than rewriting:
+- **Use the library in `src/lib/`** (see `src/lib/README.md`). Its modules are in folders by
+  area (`core/`, `files/`, `input/`, `video/`, `draw/`, `sound/`, `game/`, `gui/`, `tui/`):
+  `.include "lib/video/video_fcm.asm"`. Include only the modules the game needs, rather than
+  rewriting:
   - takeover and frame IRQ;
   - DMA;
   - boot loader (chip RAM, attic, HYPPO D81 mount);
@@ -42,7 +44,7 @@ first commit, so `private/`, `target/` and generated files stay out of the proje
   - SD card folders and files through HYPPO, read only (`sdfile`: list, walk a path, load to
     chip RAM or attic);
   - joystick, typed keys (`keyboard`), 1351 mouse;
-  - Full Colour framebuffers, palette fades;
+  - Full Colour framebuffers, palette fades and rainbow colour cycles;
   - FCM text at any pixel position (`fcm_text`), a background cache in attic (`fcm_cache`),
     packed asset loading into attic (`unpack` with `tools/pack.py`);
   - sprite blitter, pixel-exact sprite collisions (`sprite_touch`), shape drawing (`draw`:
@@ -64,7 +66,7 @@ first commit, so `private/`, `target/` and generated files stay out of the proje
   - a Windows 95-style GUI on the 640x200 or 640x400 screen, 256 or 16 colours (`lib/gui`
     on `fcm640` + `draw640`: windows, menus, buttons, text boxes and areas, lists,
     drop-downs, text views, skins, cut and paste; from MegaNet;
-    `private/examples/guidemo.asm`);
+    `private/examples/guidemo.asm`), and `gui/autopilot` to drive it from a script;
   - audio DMA, streaming, SID effects (with priorities) and a small SID music sequencer;
   - real-time clock;
   - maths and random numbers.
@@ -90,12 +92,12 @@ first commit, so `private/`, `target/` and generated files stay out of the proje
   `target/assets/*` plus `src/gen/*.asm` on every build. It uses `tools/m65assets.py`:
   - PNG cell sheets;
   - palette quantising;
-  - `lib/blit.asm` sprites with boxes, and 16-colour hardware sprites;
-  - packed parts for `lib/unpack.asm`;
-  - the palette and the attic manifest that `lib/manifest.asm` loads at boot.
+  - `lib/draw/blit.asm` sprites with boxes, and 16-colour hardware sprites;
+  - packed parts for `lib/files/unpack.asm`;
+  - the palette and the attic manifest that `lib/files/manifest.asm` loads at boot.
 
   For full-colour character tiles, `tools/mcts.py` builds MCTS tileset files from a PNG sheet
-  and a tile list, and back (format in `docs/TILESET_FORMAT.md`); `lib/tileset.asm` loads them
+  and a tile list, and back (format in `docs/TILESET_FORMAT.md`); `lib/files/tileset.asm` loads them
   on the MEGA65 and finds tiles by ID.
 
   Uncomment its lines in `build.bat`. Document the formats in `src/assets/README.md`.
@@ -208,7 +210,7 @@ asking: build, run the harness, read the screenshot.
   Emulators hide all three (details in the notes, section 2).
 - Never load into `$10000`-`$11FFF`; disk I/O overwrites it (DOS buffers). The SD sector buffer
   is at `$FFD6E00`.
-- **Calling the KERNAL after the takeover** (`lib/kfile.asm`): it needs a trampoline below `$2000`
+- **Calling the KERNAL after the takeover** (`lib/files/kfile.asm`): it needs a trampoline below `$2000`
   that restores the boot MAP (`$E3`/`$B3`), `$01` and `$D030`, masks the VIC IRQ, and puts the
   game's state back afterwards. The data must be in bank 1+ or below `$2000`.
 - **Returning to BASIC (or to a KERNAL text screen):** on real hardware the font is in WOM
@@ -241,7 +243,7 @@ Then install your own `$FFFE` IRQ.
 - The list is `$0B` (F018B), `$80`/`$81` src/dst MB, options, `$00`, then cmd, count, src (3 bytes),
   dst (3 bytes), sub-command, modulo. Trigger by writing the list MSB to `$D701`, then the LSB to `$D705`.
 - **The DMAgic wraps addresses inside a 1 MB megabyte.** A copy that crosses a MB boundary on either
-  side silently wraps. Split copies at boundaries; `lib/dma.asm`'s `dma_copy_far` does this. This bug
+  side silently wraps. Split copies at boundaries; `lib/core/dma.asm`'s `dma_copy_far` does this. This bug
   corrupted music data.
 - Useful options:
 
@@ -257,7 +259,7 @@ Then install your own `$FFFE` IRQ.
   copies in a row from one source, set the second source address yourself.
 - **`$1F800`-`$1FFFF` is the first 2 KB of colour RAM.** A buffer in bank 1 that reaches it
   corrupts the colour attributes of the top character rows: in FCM, a garbled band at the top
-  of the screen. Keep big buffers in attic (`lib/fcm_cache.asm` uses `$8100000`).
+  of the screen. Keep big buffers in attic (`lib/draw/fcm_cache.asm` uses `$8100000`).
 
 **Video (VIC-IV)**
 
@@ -275,17 +277,17 @@ Then install your own `$FFFE` IRQ.
   raster IRQ compare's bit 8. A read-modify-write of `$D011` (even `TSB`/`TRB`) done while the
   beam is below line 256 moves the IRQ to a line that doesn't exist, and it never fires again.
   It depends on timing: it can show up only when bigger assets change the boot time.
-  Mask bit 7 and OR in `(>IRQ_LINE) << 7`, as `lib/video_fcm.asm` does.
+  Mask bit 7 and OR in `(>IRQ_LINE) << 7`, as `lib/video/video_fcm.asm` does.
 - Hardware sprite X between Xemu and real hardware in H320 is NOT SETTLED: some projects needed
   a +16 px correction on hardware, others needed none, on the same MEGA65 core (none in H640
-  either way). `lib/hwsprite.asm` applies `HWS_REALHW_FIX` when `$D60F` bit 5 says real
+  either way). `lib/video/hwsprite.asm` applies `HWS_REALHW_FIX` when `$D60F` bit 5 says real
   hardware: default 0 (`.weak`), since two H320 projects (ms-pacman-mega65, deluxepaint65)
   were verified correct on hardware with 0; mega-simcity needed 16. Always check sprite
   placement on real hardware. See MEGA65_NOTES "Hardware sprites".
 - The default `video_fcm` layout uses screen RAM at `$0800`, `$1000` and `$C800`, so the program
   must end below `$C800`.
 - `$D06B` is the 16-colour-sprite enable, not a charset register (some code mislabels it).
-- **16-colour sprites** (`lib/hwsprite.asm` `hws_full_colour`): 16 px wide, 8 bytes a row,
+- **16-colour sprites** (`lib/video/hwsprite.asm` `hws_full_colour`): 16 px wide, 8 bytes a row,
   high nibble = left pixel. The transparent nibble is `$D027+n`, so set it to 0. Sprite n's
   colour c is entry n*16+c of the sprite palette bank (`$D070` bits 2-3). After the takeover
   the screen used bank 3 (`$D070` = `$FF`), so bank 1 is free for the sprites. Tall sprites:
@@ -336,7 +338,7 @@ Then install your own `$FFFE` IRQ.
   Flush it at start (it holds the keys typed to start the program), and dequeue keys no
   handler wants: an unclaimed key at the head blocks every later one.
 - RTC (`$FFD7110`): everything is BCD, except that Xemu returns the month in binary. In the hour
-  byte, bit 7 means 24-hour mode; otherwise bit 5 means PM. `lib/rtc.asm` deals with all of this.
+  byte, bit 7 means 24-hour mode; otherwise bit 5 means PM. `lib/core/rtc.asm` deals with all of this.
 
 ## Making a game
 
