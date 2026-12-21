@@ -1,7 +1,9 @@
-"""Reproduce library audit findings without changing the template or its build outputs.
+"""Regression tests for six library defects found by an audit and fixed in 8c2f3a7:
+#PRINT / puts across a console scroll, fades of 0-1 frames, full palette brightness,
+rom_unprotect's write probe, #FAR passing flags in, draw_rect clipped at the bottom.
 
-Runs the unmodified library with mega65-emu. Failing assertions describe the intended
-API behavior, so a failure is expected until the corresponding defect is fixed.
+Runs the library with mega65-emu; every case should pass. A failure means one of those
+defects is back.
 All generated programs, screenshots, images and logs go in private/temp/audit/.
 """
 from pathlib import Path
