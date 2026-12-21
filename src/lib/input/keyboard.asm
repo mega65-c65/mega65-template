@@ -55,7 +55,11 @@ key_wait:
         beq -
         rts
 
-key_flush:
--       jsr key_get
-        bne -
-        rts
+key_flush:                              ; (not through key_get: it gives 0 for a
+        lda dbg_klen                    ; queued $FF, which would stop the loop early)
+        sta dbg_kpos
+-       lda ASCIIKEY
+        beq +
+        sta ASCIIKEY                    ; dequeue
+        bra -
++       rts

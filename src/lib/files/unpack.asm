@@ -7,7 +7,8 @@
 ;                  ld_attic = 28-bit attic address (dword), ld_len = unpacked length
 ;                  (<= 64 KB - 1). KERNAL-loads to LD_STAGE, unpacks into UNPACK_BUF,
 ;                  DMAs that up to the attic. Carry set on a load failure.
-;   unpack         ptr0 -> ptr1 (32-bit pointers), tmp6 = unpacked length
+;   unpack         ptr0 -> ptr1 (32-bit pointers, may cross 64 KB lines; not a 1 MB
+;                  line in attic), tmp6 = unpacked length
 ;
 ; Format (tools/pack.py): $00 n = n zero bytes (n = 1-255), any other byte is itself.
 ; Call before #TAKEOVER, like the rest of lib/files/loader.asm (which it needs, with dma.asm).
@@ -77,20 +78,32 @@ _byte:  lda tmp6
         beq _out
         lda [ptr0],z
         inw ptr0
+        bne +
+        inc ptr0+2                       ; (on into the next 64 KB)
++
         cmp #0
         bne _lit
         lda [ptr0],z                    ; a run of zeros
         inw ptr0
+        bne +
+        inc ptr0+2                       ; (on into the next 64 KB)
++
         tax
         lda #0
 -       sta [ptr1],z
         inw ptr1
+        bne +
+        inc ptr1+2                       ; (on into the next 64 KB)
++
         dew tmp6
         dex
         bne -
         bra _byte
 _lit:   sta [ptr1],z
         inw ptr1
+        bne +
+        inc ptr1+2                       ; (on into the next 64 KB)
++
         dew tmp6
         bra _byte
 _out:   rts

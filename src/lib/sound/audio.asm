@@ -6,6 +6,7 @@
 ;                  channels stopped
 ;   audio_play     X = channel 0-3. aud_addr (24-bit CHIP RAM - audio DMA cannot read
 ;                  attic), aud_len (<= 64 KB: only 16 address bits are compared),
+;                  (the end, start + aud_len, is not played: aud_len bytes are),
 ;                  aud_rate (24-bit: Hz * 2^24 / 40.5 MHz, e.g. 11025 Hz = $0011D7),
 ;                  aud_vol, aud_ctrl ($A2 one-shot 8-bit signed, $E2 looping, +$20 =
 ;                  unsigned, low bits 11 = 16-bit, 01/00 = upper/lower nybble)
@@ -139,9 +140,9 @@ stream_start:
         sta aud_addr+1
         lda #`AUD_RING
         sta aud_addr+2
-        lda #<(AUD_RING_SIZE - 1)
-        sta aud_len
-        lda #>(AUD_RING_SIZE - 1)
+        lda #<AUD_RING_SIZE             ; the whole ring: the end address is exclusive
+        sta aud_len                     ; (the channel jumps back on reaching it)
+        lda #>AUD_RING_SIZE
         sta aud_len+1
         ldx #2
 -       lda str_rate,x

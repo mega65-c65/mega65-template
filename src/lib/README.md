@@ -123,7 +123,7 @@ Override any default by defining the symbol before the `.include` (the defaults 
 | Framebuffer A / picture | `$40000` | 64,000 bytes at 25 rows |
 | Framebuffer B | `$50000` | |
 | Loader staging | `$50000` | Boot only |
-| Static HUD rows | `$4C800` | Only when `FB_ROWS` < 25 |
+| Static HUD rows | `FB0` + `FB_ROWS` × 2560 (`$4C800` at 20 rows) | Only when `FB_ROWS` < 25 |
 | Unpack buffer | `$40000` | `unpack.asm`, boot only |
 | Overlay window | `$8000`-`$CFFF` | `overlay.asm` (`OVL_BASE` / `OVL_END`); the resident part must end below it |
 | Tileset | `$8300000` | `tileset.asm` (`TSET_ATTIC`): the MCTS file, up to 64 KB |

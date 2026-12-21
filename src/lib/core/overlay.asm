@@ -27,7 +27,7 @@
 ; The project sets OVL_COUNT and names its overlays (OVL_GAME = 0 ...). Defaults:
 ;   OVL_BASE  $8000      the window; the resident part must end below it
 ;   OVL_END   $d000      (the window may not reach I/O at $D000)
-;   OVL_ATTIC $8700000   overlay n at OVL_ATTIC + n * $10000 (bits 16-19 must be 0)
+;   OVL_ATTIC $8700000   overlay n at OVL_ATTIC + n * $10000 (on a megabyte: bits 0-19 0)
 ;
 ; Layout (see src/lib/README.md, "Overlays"): main.asm puts the resident part in section
 ; res at $1FFF (with the PRG's load address word first) and overlay n in section ovlN at
@@ -56,7 +56,7 @@ OVL_END         = $d000
 OVL_ATTIC       = $8700000
 OVL_COUNT       = 1
         .endweak
-        .cerror ((OVL_ATTIC >> 16) & $0f) != 0, "OVL_ATTIC: bits 16-19 must be 0 (overlay n is in attic bank n)"
+        .cerror (OVL_ATTIC & $fffff) != 0, "OVL_ATTIC must be on a megabyte (bits 0-19 0): overlay n is at bank n of it"
         .cerror OVL_COUNT < 1 || OVL_COUNT > 16, "OVL_COUNT: 1 to 16 overlays"
         .cerror OVL_END > $d000 || OVL_BASE >= OVL_END, "OVL_BASE..OVL_END: inside $2000-$CFFF"
 

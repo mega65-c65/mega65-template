@@ -29,7 +29,9 @@
 FB_ROWS         = 25                    ; double-buffered rows (e.g. 20 + a 5-row HUD)
 FB0             = $40000                ; buffer A (FB_ROWS * 40 * 64 bytes)
 FB1             = $50000                ; buffer B
-FB_STATIC       = $4C800                ; static rows below the buffers (if FB_ROWS < 25)
+FB_STATIC       = FB0 + FB_ROWS * 40 * 64   ; static rows (if FB_ROWS < 25): right after
+                                        ; buffer A, so fcm_clear never reaches them
+                                        ; ($4C800 at 20 rows)
 FB_PIC          = $40000                ; full-screen picture (40 x 25 cells)
 SCREEN_A        = $0800                 ; three 2000-byte screen RAMs in bank 0
 SCREEN_B        = $1000
