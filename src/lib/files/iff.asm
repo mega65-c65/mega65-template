@@ -292,9 +292,9 @@ l_iff_dims:
         cmp #>IFF_MAX_W
         bcc l_iff_dims_ok
         bne l_iff_dims_bad
-        lda iff_width
-        cmp #<IFF_MAX_W + 1
-        bcs l_iff_dims_bad
+        lda #<IFF_MAX_W                 ; same high byte: bad if width > max
+        cmp iff_width
+        bcc l_iff_dims_bad
 l_iff_dims_ok:
         clc
         rts

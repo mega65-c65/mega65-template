@@ -11,13 +11,14 @@
 ; Sprite tables, one entry per id (tools/build_assets.py writes them, trimmed to the
 ; opaque box, so empty rows and columns take no memory or time):
 ;   vs_lo, vs_hi, vs_bank   address of the column-major pixels (column * h + row), colour 0 =
-;                           transparent. A sprite may cross a 64 KB bank.
+;                           transparent. A sprite may cross a 64 KB bank or a megabyte.
 ;   vs_mb                   the address's megabyte: 0 for chip RAM, or attic (for example $81),
 ;                           which DMA can read too, for sprites that don't fit in chip RAM.
 ;                           Slower on real hardware, so best for the less common frames
 ;   vs_w, vs_h              size in pixels
 ;   vs_ox, vs_oy            signed offset from the anchor to the top-left corner
-; Each column is one DMA job (dma_blit: destination step 8, colour 0 transparent).
+; Each column is one DMA job (dma_blit: destination step 8, colour 0 transparent), or two
+; where its source crosses a megabyte.
 ; Uses tmp0, tmp1, tmp4, tmp5, bsrc, rstart, rcount, dyrow, cxl, bw0 and the multiplier's
 ; low bytes (MULTINA+1.. and MULTINB+1.. must be 0, as lib/video/palette.asm leaves them).
 ;=======================================================================================
@@ -148,7 +149,7 @@ _src:   lda vs_lo,x
         lda vs_bank,x
         sta bsrc+2
         lda vs_mb,x
-        sta dmab_src_mb
+        sta l_vb_mb
         lda vs_h,x
         sta tmp1                        ; the source step between columns
         lda tmp0
@@ -212,9 +213,7 @@ _col:   lda tmp5
         sta dmab_src
         lda bsrc+1
         sta dmab_src+1
-        lda bsrc+2
-        sta dmab_src_bank
-        #DMA_RUN dma_blit
+        jsr l_vb_job
         dec bw0
         beq _done
         clc
@@ -240,3 +239,72 @@ _wrap:  lda #0                          ; next char column
         sta tmp5+1
         bra _col
 _done:  rts
+
+; One column: the source's megabyte from l_vb_mb + bsrc+2's high nybble. DMA wraps inside
+; a megabyte, so a column that crosses one is split into two jobs.
+l_vb_job:
+        lda bsrc+2
+        and #$0f
+        sta dmab_src_bank
+        lda bsrc+2
+        lsr
+        lsr
+        lsr
+        lsr
+        clc
+        adc l_vb_mb
+        sta dmab_src_mb
+        lda dmab_src_bank
+        cmp #$0f
+        bne _one
+        lda bsrc+1
+        cmp #$ff
+        bne _one
+        clc
+        lda bsrc
+        adc rcount
+        beq _one                        ; ends exactly at the boundary
+        bcc _one
+        sta l_vb_n2                     ; rows after the boundary
+        sec
+        lda #0
+        sbc bsrc
+        sta dmab_count                  ; rows before it
+        #DMA_RUN dma_blit
+        lda dmab_count                  ; destination += rows * 8
+        sta l_vb_t
+        lda #0
+        sta l_vb_t+1
+        asl l_vb_t
+        rol l_vb_t+1
+        asl l_vb_t
+        rol l_vb_t+1
+        asl l_vb_t
+        rol l_vb_t+1
+        clc
+        lda dmab_dst
+        adc l_vb_t
+        sta dmab_dst
+        lda dmab_dst+1
+        adc l_vb_t+1
+        sta dmab_dst+1
+        bcc +
+        inc dmab_dst_bank
++       lda #0
+        sta dmab_src
+        sta dmab_src+1
+        sta dmab_src_bank
+        inc dmab_src_mb
+        lda l_vb_n2
+        sta dmab_count
+        #DMA_RUN dma_blit
+        lda rcount
+        sta dmab_count
+        lda fb_bank
+        sta dmab_dst_bank
+        rts
+_one:   #DMA_RUN dma_blit
+        rts
+l_vb_mb:        .byte 0
+l_vb_n2:        .byte 0
+l_vb_t:         .word 0

@@ -281,11 +281,14 @@ ftext_big_centre:
         sta MULTINB+1
         sta MULTINB+2
         sta MULTINB+3
-        lda ftext_bsx
-        asl
-        asl
-        asl
+        lda ftext_bsx                   ; bsx * 8 as a word (bsx = 32 is 256)
         sta MULTINB
+        asl MULTINB
+        rol MULTINB+1
+        asl MULTINB
+        rol MULTINB+1
+        asl MULTINB
+        rol MULTINB+1
         sec
         lda #<FB_W
         sbc MULTOUT
@@ -376,16 +379,24 @@ l_tb_skip:
         lda l_tb_r
         cmp #8
         bne l_tb_row
-        lda ftext_bsx                   ; next letter
+        lda ftext_bsx                   ; next letter: ftext_bx += bsx * 8 (a word)
+        lsr
+        lsr
+        lsr
+        lsr
+        lsr
+        tax
+        lda ftext_bsx
         asl
         asl
         asl
         clc
         adc ftext_bx
         sta ftext_bx
-        bcc +
-        inc ftext_bx+1
-+       inw ftext_str
+        txa
+        adc ftext_bx+1
+        sta ftext_bx+1
+        inw ftext_str
         bra l_tb_ch
 l_tb_cx:        .word 0
 l_tb_cy:        .byte 0

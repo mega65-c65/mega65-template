@@ -14,7 +14,7 @@
 ;
 ; Music: a small sequencer for 1-3 voices (from the mega65-smb3 port's sound.asm).
 ;   mus_play       A/X = song address (low/high, bank 0): starts it
-;   mus_stop       silence its voices
+;   mus_stop       silence its voices (only the song's own: effects may use the rest)
 ;   mus_tick       call once a tick: once a frame on PAL, or on lib/core/system.asm tick50
 ;                  ticks so songs keep their tempo on NTSC
 ;   mus_live       non-zero while a song plays (a jingle without a loop ends by itself:
@@ -253,9 +253,11 @@ l_mp_voice:
         sta mus_live
         rts
 
-mus_stop:
+mus_stop:                               ; gate off the song's own voices only
         lda #0
         sta mus_live
+        ldy l_mus_nv
+        beq l_ms_done                   ; no song yet
         ldy #0
 -       tya
         clc
@@ -270,8 +272,9 @@ mus_stop:
         lda #0
         #L_MUS_W 4
         iny
-        cpy #3 - MUS_VOICE0
+        cpy l_mus_nv
         bne -
+l_ms_done:
         rts
 
 mus_tick:
