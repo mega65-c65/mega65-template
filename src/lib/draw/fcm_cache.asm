@@ -6,7 +6,8 @@
 ;                  it is now in the back buffer. Carry set: draw it into the back buffer
 ;                  yourself, then call cache_save (which remembers the key).
 ;   cache_key      the key held ($ff = nothing); write $ff to drop the cache
-; FCM_CACHE (default attic $8100000) holds one buffer (FB_SIZE bytes). Don't put it in
+; FCM_CACHE (default attic $8100000) holds one buffer (FB_SIZE bytes) from the start of
+; bank fb_bank (video_fcm's FB0 / FB1 start on a 64 KB bank). Don't put it in
 ; bank 1: $1F800-$1FFFF there is the first 2 KB of colour RAM. Needs lib/core/dma.asm,
 ; lib/video/video_fcm.asm.
 ;=======================================================================================

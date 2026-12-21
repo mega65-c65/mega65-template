@@ -26,6 +26,7 @@ AMOUSE_MAX_X    = 319
 AMOUSE_MAX_Y    = 199
 AMOUSE_D61B     = $01                   ; $D61B to put back (HYPPO's default)
         .endweak
+        .cerror AMOUSE_MAX_Y > 255, "AMOUSE_MAX_Y is at most 255 (amouse_y is a byte)"
 
         .if AMOUSE_PORT == 2
 l_am_lines      = CIA1_PRA
@@ -181,9 +182,9 @@ amouse_poll:
         cmp #>AMOUSE_MAX_X
         bcc _xok
         bne _xmax
-        lda l_am_t
-        cmp #<AMOUSE_MAX_X + 1
-        bcc _xok
+        lda #<AMOUSE_MAX_X              ; same high byte: fine while low <= max's
+        cmp l_am_t
+        bcs _xok
 _xmax:  lda #<AMOUSE_MAX_X
         sta amouse_x
         lda #>AMOUSE_MAX_X
@@ -210,9 +211,10 @@ _y:     tya
         adc #0
         bmi _y0
         bne _ymax
+        lda #AMOUSE_MAX_Y               ; (255 allowed)
+        cmp l_am_t
+        bcc _ymax
         lda l_am_t
-        cmp #AMOUSE_MAX_Y + 1
-        bcs _ymax
         sta amouse_y
         bra _btn
 _ymax:  lda #AMOUSE_MAX_Y

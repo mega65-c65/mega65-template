@@ -371,7 +371,7 @@ l_hp_ln:
         beq l_hp_ln_end
         cmp #13
         beq l_hp_ln_end
-        inc l_hp_y
+        jsr l_hp_adv
         cmp #1
         beq l_hp_ln_link
         cmp #2
@@ -398,12 +398,15 @@ l_hp_ln_link:
         sta l_hp_lrow,x
         lda tui_col
         sta l_hp_lcol,x
-        inz
+        jsr l_hp_adv                    ; past the topic: the link's first letter
+        ldz l_hp_y
         lda [tui_fp],z
         and #$DF
         sta l_hp_lhot,x
+        bra l_hp_ln_mark
 l_hp_ln_skip:
-        inc l_hp_y
+        jsr l_hp_adv
+l_hp_ln_mark:
         lda tui_hc_arrow
         jsr tui_setattr
         lda #TG_LLINK
@@ -433,6 +436,15 @@ l_hp_ln_linkend:
         sta l_hp_llen,x
         inc l_hp_nlinks
 +       bra l_hp_ln
+
+; the next character of the line: l_hp_y on, carrying into tui_fp past 255 (keeps A, X)
+l_hp_adv:
+        inc l_hp_y
+        bne +
+        inc tui_fp+1
+        bne +
+        inc tui_fp+2
++       rts
 
 l_hp_helpstr:   .null " HELP: "
 

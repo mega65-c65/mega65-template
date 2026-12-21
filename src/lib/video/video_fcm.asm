@@ -21,6 +21,8 @@
 ;   fcm_show_full    one full-screen 40x25 picture at FB_PIC (screen RAM C), e.g. after
 ;                    c64_koala_to_fcm; fcm_show_game switches back
 ;   fbcol_lo/hi      column offsets (x >> 3) * FB_COL_BYTES, 41 entries
+; FB0 and FB1 each start on a 64 KB bank (checked): the drawing modules take a buffer's
+; address as fb_bank + offset.
 ;
 ; Pixel value $FF selects the cell's colour-RAM colour (zero here): use indices 0..254.
 ; Palette bytes are written nibble-swapped, as the VIC-IV wants.
@@ -39,6 +41,7 @@ SCREEN_B        = $1000
 SCREEN_C        = $C800                 ; (keeps $1800-$1FFF free: lib/files/kfile.asm)
 FB_PALETTE_N    = 17
         .endweak
+        .cerror (FB0 & $ffff) != 0 || (FB1 & $ffff) != 0, "FB0 and FB1 must start on a 64 KB bank (blit, vblit, fcm_text and fcm_cache address them by fb_bank alone)"
 
 FB_COL_BYTES    = FB_ROWS * 64
 FB_SIZE         = 40 * FB_COL_BYTES

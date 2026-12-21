@@ -353,6 +353,8 @@ l_puts_inline:
         beq +
         jsr putc
         iny
+        bne -
+        inc tmp7+1                      ; past 255 characters: the pointer moves on
         bra -
 +       tya
         clc

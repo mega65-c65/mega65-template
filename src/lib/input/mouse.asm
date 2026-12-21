@@ -284,9 +284,9 @@ l_mou_addx:
         cmp #>MOUSE_MAX_X
         bcc l_mou_xok
         bne l_mou_xmax
-        lda l_mou_t
-        cmp #<MOUSE_MAX_X + 1
-        bcc l_mou_xok
+        lda #<MOUSE_MAX_X               ; same high byte: fine while low <= max's
+        cmp l_mou_t
+        bcs l_mou_xok
 l_mou_xmax:
         lda #<MOUSE_MAX_X
         sta mouse_x
@@ -320,9 +320,9 @@ l_mou_addy:
         cmp #>MOUSE_MAX_Y
         bcc l_mou_yok
         bne l_mou_ymax
-        lda l_mou_t
-        cmp #<MOUSE_MAX_Y + 1
-        bcc l_mou_yok
+        lda #<MOUSE_MAX_Y
+        cmp l_mou_t
+        bcs l_mou_yok
 l_mou_ymax:
         lda #<MOUSE_MAX_Y
         sta mouse_y

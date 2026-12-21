@@ -81,6 +81,8 @@ The modules are in folders by area. Include them by path, for example `.include 
 | `sound/audio.asm` | – | `audio_init` (mixer routing), `audio_play` / `audio_stop` (samples on any channel), `stream_start` / `stream_frame` (long 8-bit or packed 4-bit audio from attic) |
 | `sound/sid.asm` | – | `sid_init`, `sfx_play`, `sfx_frame`: table-driven SID effects (`SFX_PRIO` = 1: `sfx_prio` stops a jump cutting off a jingle); `SID_MIRROR` = a second SID's address sends every write there too, for both speakers. Music: `mus_play` / `mus_stop` / `mus_tick` / `mus_live`, a 1-3 voice event sequencer (frames, a note per voice; rests, holds, a loop point) with a semitone table |
 
+C64 PSID tunes: `tools/sid_tune.py` (a build step) checks a tune for the 45GS02 (no undocumented opcodes, no CIA timing, base page from `$90`, inside a bank 0 window kept free after boot, default `$1000-$2FFF`), patches its SID 1 stores into SID 1+2 thunks for stereo, and writes the image plus `TITLE_SID_*` constants and the thunks for the program (assembled at `--thunks`, default `$3000`). Copy the image down from attic, call INIT with A = song - 1, then PLAY once a frame. pokemon-battle shows the whole setup.
+
 ### `game/`: platform-game modules
 
 | Module | Needs | Gives |
@@ -120,7 +122,7 @@ Override any default by defining the symbol before the `.include` (the defaults 
 | Collision map | `$48000` | `tilecoll.asm` (`TC_MAP`): width x height bytes; chip RAM is the fastest for the CPU |
 | Scrolling map | `$8200000` | `tilemap.asm` (`TM_MAP`): width x rows x 2 bytes |
 | FCM sprites | `$20000`-`$3FFFF` | Call `rom_unprotect` first. The text font is read from `$29800`, so don't overwrite it while text mode is in use. |
-| Framebuffer A / picture | `$40000` | 64,000 bytes at 25 rows |
+| Framebuffer A / picture | `$40000` | 64,000 bytes at 25 rows. `FB0` and `FB1` must each start on a 64 KB bank (`video_fcm` checks) |
 | Framebuffer B | `$50000` | |
 | Loader staging | `$50000` | Boot only |
 | Static HUD rows | `FB0` + `FB_ROWS` × 2560 (`$4C800` at 20 rows) | Only when `FB_ROWS` < 25 |
