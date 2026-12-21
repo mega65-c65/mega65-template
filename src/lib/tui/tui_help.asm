@@ -170,17 +170,28 @@ l_hp_far:
         rts
 
 ; tui_fp = this topic's table entry, + A
-l_hp_entry:
+l_hp_entry:                             ; table + topic * 4 (a word: topics 64-255 too) + A
         sta l_hp_t
+        lda l_hp_topic
+        lsr
+        lsr
+        lsr
+        lsr
+        lsr
+        lsr
+        tax                             ; the offset's high byte
         lda l_hp_topic
         asl
         asl
         clc
         adc l_hp_t
+        bcc +
+        inx
++       clc
         adc l_hp_table
         pha
-        lda l_hp_table+1
-        adc #0
+        txa
+        adc l_hp_table+1
         tax
         pla
         jmp l_hp_far

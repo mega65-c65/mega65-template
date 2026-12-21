@@ -340,6 +340,10 @@ l_am_x:
         sta act_xl,x
         sta act_xh,x
         sta act_xf,x
+        lda act_flags,x
+        bmi l_am_y                      ; ACTF_NOCOLL: just held there
+        lda #ACTF_WALL_L                ; else the map's edge is a wall (patrols turn)
+        bra l_am_wall
 +       lda act_flags,x
         bmi l_am_y                      ; ACTF_NOCOLL
         lda act_vxh,x

@@ -8,8 +8,9 @@
 ;                  attic), aud_len (<= 64 KB: only 16 address bits are compared),
 ;                  (the end, start + aud_len, is not played: aud_len bytes are),
 ;                  aud_rate (24-bit: Hz * 2^24 / 40.5 MHz, e.g. 11025 Hz = $0011D7),
-;                  aud_vol, aud_ctrl ($A2 one-shot 8-bit signed, $E2 looping, +$20 =
-;                  unsigned, low bits 11 = 16-bit, 01/00 = upper/lower nybble)
+;                  aud_vol, aud_ctrl (bit 7 enable, bit 6 loop, bit 5 unsigned: $82 one-shot
+;                  8-bit signed, $C2 looping signed, $A2 / $E2 the same unsigned (the
+;                  default is $A2); low bits 11 = 16-bit, 01/00 = upper/lower nybble)
 ;   audio_stop     X = channel
 ;   stream_start   play long audio from ATTIC on channel 0 through a chip-RAM ring
 ;                  (AUD_RING, AUD_RING_SIZE): str_src (28-bit), str_len (24-bit bytes),
