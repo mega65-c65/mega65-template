@@ -501,6 +501,11 @@ The multiplier's output is live: `MULTOUT` changes as soon as an input does. To 
 - SID registers are write-only (peeks read `$FF`).
 - Frequency tables must be computed for the PAL clock.
 - For stereo, mirror voices: SID 1 to SID 2 and SID 3 to SID 4, so every part sounds in both speakers [?: this assumes the default mixer pans the SID pairs to opposite sides].
+- **Playing a C64 PSID tune in a game** (pokemon-battle, Dec 2026): run the player at its own load address. Relocating means patching its pointer tables. Keep that range free after boot and copy the image down from attic. Call INIT (A = song - 1) and then PLAY once a frame.
+  - Undocumented NMOS opcodes are different instructions on the 45GS02, so trace the code first and refuse a tune that uses them.
+  - A PSID writes SID 1 only. For stereo, rewrite each `sta/stx/sty $D4xx` (3 bytes) as a `jsr` to a routine that does the same store at `$D4xx` and `$D4xx+$20`, then `rts`. JSR/RTS touch no register or flag, and the write order stays exact.
+  - Watch for players with digi samples: they can start CIA 2 NMIs.
+  - `tools/sid_tune.py` does the checks and the patch. `private/tools/sid_check.py` runs the original and patched tunes in a 6502 emulator and compares every SID write.
 
 ---
 
