@@ -14,8 +14,13 @@ FT_PTR          = ptr0
 ; sine and cosine of fs_a (degrees, 16.16) -> Q: whole degrees from a table, linear in
 ; between (pov.py's fxmath.fsin_deg)
 ;---------------------------------------------------------------------------------------
-fcos_deg:
-        #LDIMM 90 * ONE, l_ft_t
+fcos_deg:                               ; sin(a + 90), or sin(a - 270) for a >= 0: no overflow
+        bit fs_a+3
+        bmi _neg
+        #LDIMM 270 * ONE, l_ft_t
+        #SUBQ fs_a, l_ft_t, fs_a
+        bra fsin_deg
+_neg:   #LDIMM 90 * ONE, l_ft_t
         #ADDQ fs_a, l_ft_t, fs_a
 fsin_deg:
         ; r = a mod 360, 0 <= r < 360

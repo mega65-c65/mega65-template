@@ -428,6 +428,8 @@ l_gb_w:         .byte 0
 l_gb_p:         .byte 0
 l_gb_e:         .byte 0
 l_gb_k:         .byte 0
+l_gb_src:       .word 0                 ; gui_view_append: the caller's txt_ptr
+l_gb_wr:        .byte 0                 ; gui_view_append: 1 after the first line
 l_gb_vl:        .byte 0
 
 ; ---- gadgets ----
@@ -6658,8 +6660,13 @@ _nofol: lda #0
 +       sta l_gb_w
         lda #GUI_VIEW_SH                ; (128-byte lines)
         sta l_gb_sh
+        lda txt_ptr                     ; txt_ptr moves on line by line (any length),
+        sta l_gb_src                    ; so l_gb_p stays 0
+        lda txt_ptr+1
+        sta l_gb_src+1
         lda #0
         sta l_gb_p
+        sta l_gb_wr
 _line:  ldy l_gb_p                      ; up to a width of characters
         ldx #0
 -       lda (txt_ptr),y
@@ -6695,7 +6702,7 @@ _short: stx l_gb_e
         sta l_gb_k
         cpx #0                          ; nothing left after a wrap: done
         bne _store
-        lda l_gb_p
+        lda l_gb_wr
         bne _drawit
 _store: ldy l_gb_t
         lda gb_head,y
@@ -6718,9 +6725,19 @@ _drop:  lda gb_top,y                    ; full: the oldest line went, so did a r
 +       lda l_gb_k
         cmp #$ff
         beq _drawit
-        sta l_gb_p
+        clc                             ; the next line starts l_gb_k on
+        adc txt_ptr
+        sta txt_ptr
+        bcc +
+        inc txt_ptr+1
++       lda #1
+        sta l_gb_wr
         bra _line
 _drawit:
+        lda l_gb_src
+        sta txt_ptr
+        lda l_gb_src+1
+        sta txt_ptr+1
         lda l_gb_fol                    ; following: show the newest lines
         beq +
         ldy l_gb_t

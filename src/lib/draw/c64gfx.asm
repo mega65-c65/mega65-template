@@ -280,6 +280,8 @@ l_cc_rowdone:
         sta ptr0
         bcc +
         inc ptr0+1
+        bne +
+        inc ptr0+2                      ; the source may cross a 64 KB bank
 +       clc
         lda ptr1
         adc #64

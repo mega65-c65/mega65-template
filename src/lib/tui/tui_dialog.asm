@@ -150,6 +150,8 @@ tui_dialog:
         ; the outer dialog's state goes on the stack, in case this was called from a hook
         sta l_dl_ax
         stx l_dl_ax+1
+        lda tui_dlg_result              ; (the outer dialog's pressed button, if nested)
+        pha
         ldx #0
 -       lda l_dl_def,x
         pha
@@ -158,16 +160,23 @@ tui_dialog:
         bne -
         lda l_dl_ax
         ldx l_dl_ax+1
+        inc l_dl_depth
         jsr l_dl_run
+        dec l_dl_depth
         sta l_dl_ax
         ldx #l_dl_state_len - 1
 -       pla
         sta l_dl_def,x
         dex
         bpl -
-        lda l_dl_ax
+        pla
+        ldx l_dl_depth                  ; nested (from a hook): the outer dialog's result
+        beq +                           ; stays; the inner one is in A
+        sta tui_dlg_result
++       lda l_dl_ax
         rts
 l_dl_ax:        .word 0
+l_dl_depth:     .byte 0
 
 tui_dlg_refield:
         ldx l_dl_foc
@@ -889,7 +898,12 @@ l_dl_tk_no:
         sec
         rts
 
+; (at most once round: with no control that takes focus, l_dl_foc stays where it was and
+; keys other than Esc, Tab and RETURN are ignored)
 l_dl_next_focus:
+        lda l_dl_n
+        beq l_dl_nf_end
+        sta l_dl_fc
 -       inc l_dl_foc
         lda l_dl_foc
         cmp l_dl_n
@@ -898,9 +912,15 @@ l_dl_next_focus:
         sta l_dl_foc
 +       ldx l_dl_foc
         jsr l_dl_takes
-        bcs -
+        bcc l_dl_nf_end
+        dec l_dl_fc
+        bne -
+l_dl_nf_end:
         rts
 l_dl_prev_focus:
+        lda l_dl_n
+        beq l_dl_nf_end
+        sta l_dl_fc
 -       lda l_dl_foc
         bne +
         lda l_dl_n
@@ -908,8 +928,11 @@ l_dl_prev_focus:
 +       dec l_dl_foc
         ldx l_dl_foc
         jsr l_dl_takes
-        bcs -
+        bcc l_dl_nf_end
+        dec l_dl_fc
+        bne -
         rts
+l_dl_fc:        .byte 0
 
 ; prepare control X for typing
 l_dl_got_focus:
@@ -966,6 +989,10 @@ l_dl_rb_n:
 ; put the cursor on the focused control
 l_dl_place:
         ldx l_dl_foc
+        jsr l_dl_takes
+        bcc +
+        jmp tui_cursor_off              ; no control has the focus
++       ldx l_dl_foc
         jsr l_dl_type_of
         sta l_dl_t2
         lda #TUI_BLACK
@@ -1053,6 +1080,9 @@ l_dl_focus_from_stack:
 +       jsr l_dl_press_default
         jmp l_dl_loop
 l_dl_k_type:
+        ldx l_dl_foc
+        jsr l_dl_takes
+        bcs l_dl_k_end                  ; no control has the focus
         ldx l_dl_foc
         jsr l_dl_type_of
         cmp #DC_TEXT
