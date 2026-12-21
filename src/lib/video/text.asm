@@ -222,8 +222,28 @@ l_txt_newline:
         stx text_row
 +       jmp l_txt_sync
 
-; scroll screen and colour RAM up one line
+; scroll screen and colour RAM up one line. Keeps tmp6/tmp7: dma_copy_far uses them, and
+; puts / #PRINT hold their string pointer in tmp7 while putc scrolls.
 l_txt_scroll:
+        lda tmp6
+        pha
+        lda tmp6+1
+        pha
+        lda tmp7
+        pha
+        lda tmp7+1
+        pha
+        jsr l_txt_scroll2
+        pla
+        sta tmp7+1
+        pla
+        sta tmp7
+        pla
+        sta tmp6+1
+        pla
+        sta tmp6
+        rts
+l_txt_scroll2:
         lda text_cols
         sta tmp6
         lda #0

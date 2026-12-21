@@ -70,10 +70,14 @@ pal_set_level:
         cpy pal_count
         bne -
         rts
-; A * pal_level / 256, nibble-swapped
+; A * pal_level / 256 rounded up (so level 255 keeps every value), nibble-swapped
 l_pal_scale:
         sta MULTINA
+        lda MULTOUT
+        clc
+        adc #$ff
         lda MULTOUT+1
+        adc #0
 l_pal_swap:
         sta tmp0
         asl
@@ -117,9 +121,14 @@ pal_fade_in:
         cmp #255
         bne -
         rts
-; tmp6 = 255 / frames (at least 1)
+; tmp6 = 255 / frames (at least 1; 0 or 1 frames: all at once)
 l_pal_step:
-        sta tmp4
+        cmp #2
+        bcs +
+        lda #255
+        sta tmp6
+        rts
++       sta tmp4
         lda #0
         sta tmp4+1
         tax

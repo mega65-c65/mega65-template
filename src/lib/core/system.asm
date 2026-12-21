@@ -120,11 +120,16 @@ l_rom_writable:
         sta ptr0+3
         ldz #0
         lda [ptr0],z
+        sta tmp1                        ; (put back afterwards: it may be RAM already)
         eor #$5a
         sta tmp0
         sta [ptr0],z
         lda [ptr0],z
         cmp tmp0
+        php
+        lda tmp1
+        sta [ptr0],z
+        plp
         beq +
         clc
         rts

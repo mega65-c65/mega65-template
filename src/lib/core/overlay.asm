@@ -165,7 +165,10 @@ ovl_load:
 ; ovl_far: jsr ovl_far / .byte overlay / .word routine (the FAR macro)
 ;---------------------------------------------------------------------------------------
 ovl_far:
+        php
         sta l_of_a
+        pla
+        sta l_of_pin                    ; the caller's flags, for the routine
         stx l_of_x
         sty l_of_y
         pla                             ; the return address - 1: the inline bytes follow
@@ -195,9 +198,12 @@ l_of_rd:
         sta l_of_j+2
         lda l_of_t
         jsr l_ovl_swap
+        lda l_of_pin
+        pha
         lda l_of_a
         ldx l_of_x
         ldy l_of_y
+        plp
         jsr l_of_j
         php
         sta l_of_a
@@ -220,6 +226,7 @@ l_of_a:         .byte 0
 l_of_x:         .byte 0
 l_of_y:         .byte 0
 l_of_p:         .byte 0
+l_of_pin:       .byte 0                 ; the flags the caller passed in
 
 ; A = the overlay to have in the window; the one there goes back to attic first ($ff:
 ; none, as when the resident part calls with nothing loaded)

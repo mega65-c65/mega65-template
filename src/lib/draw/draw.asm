@@ -105,9 +105,10 @@ draw_peek:
         lda [ptr0],z
 +       rts
 
-draw_vline:
+draw_vline:                             ; (draw_h unchanged: clipped into l_dv_cnt)
         lda draw_h
         beq l_dv_out
+        sta l_dv_cnt
         lda draw_y0                     ; clip the bottom
         clc
         adc draw_h
@@ -119,13 +120,11 @@ draw_vline:
         sbc draw_y0
         bcc l_dv_out
         beq l_dv_out
-        sta draw_h
+        sta l_dv_cnt
 +       jsr l_draw_addr
         bcs l_dv_out
         lda draw_col
         sta l_dv_val
-        lda draw_h
-        sta l_dv_cnt
         lda ptr0
         sta l_dv_dst
         lda ptr0+1
