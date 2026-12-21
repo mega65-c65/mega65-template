@@ -22,6 +22,7 @@
 ;                    c64_koala_to_fcm; fcm_show_game switches back
 ;   fbcol_lo/hi      column offsets (x >> 3) * FB_COL_BYTES, 41 entries
 ;
+; Pixel value $FF selects the cell's colour-RAM colour (zero here): use indices 0..254.
 ; Palette bytes are written nibble-swapped, as the VIC-IV wants.
 ;=======================================================================================
 

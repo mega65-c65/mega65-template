@@ -28,7 +28,7 @@
 ;
 ;   Too big for bank 0 in one piece, so it uses lib/core/overlay.asm: the resident part (the
 ;   part framework and the libraries both halves share) at $2001-$43FF, and two overlays
-;   that take turns in $4400-$CFFF: OVL0 = parts 0-5 and 7, OVL1 = the desktop (lib/gui).
+;   that take turns in $4500-$CFFF: OVL0 = parts 0-5 and 7, OVL1 = the desktop (lib/gui).
 ;   ovl_boot_load puts both into attic at boot; switching is one DMA.
 ;
 ;   Build: copy over src/main.asm and set OVERLAYS=0 1 in build.bat (the disk then holds
@@ -60,7 +60,7 @@ DM_ONE          = 0
         .endweak
 
 OVL_COUNT       = 2
-OVL_BASE        = $4400
+OVL_BASE        = $4500
 OVL_FX          = 0                     ; parts 0-5 and 7
 OVL_GUI         = 1                     ; the desktop
 F640_ROWS       = 50                    ; 640x400, 16 colours (moire and desktop)
@@ -1979,13 +1979,13 @@ hl_n:           .byte 0
 hl_done:        .byte 0
 
 hires_box:
-        lda #<208
+        lda #<176
         sta d6_x
-        lda #>208
+        lda #>176
         sta d6_x+1
-        lda #<431
+        lda #<455
         sta d6_x1
-        lda #>431
+        lda #>455
         sta d6_x1+1
         lda #<170
         sta d6_y

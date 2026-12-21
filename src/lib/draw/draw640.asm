@@ -684,9 +684,15 @@ d6_frame:
         sta d6_x
         lda d6_y
         pha
+        lda d6_y+1
+        pha
         lda d6_y1                       ; bottom
         sta d6_y
+        lda d6_y1+1
+        sta d6_y+1
         jsr d6_hline
+        pla
+        sta d6_y+1
         pla
         sta d6_y
         rts
@@ -956,15 +962,24 @@ d6_char:
         lda #0
         sta l_d6_row
 _r:
-        jsr l_d6_inside                 ; this row inside the clip? (column only checked once)
-        bcc _next
-        lda l_d6_gl
-        sta tmp6
-        lda l_d6_gl+1
-        sta tmp6+1
-        ldy l_d6_row
-        lda (tmp6),y
+        jsr l_d6_inside                 ; a whole glyph row inside the clip?
+        bcc _clipped
+        lda d6_x
+        ora #7                          ; the last pixel (text columns are 8-aligned)
+        sta l_d6_t
+        lda d6_cx1
+        cmp l_d6_t
+        lda d6_cx1+1
+        sbc d6_x+1
+        bvc +
+        eor #$80
++       bmi _clipped
+        jsr _glyph
         jsr d6_bits
+        bra _next
+_clipped:
+        jsr _glyph
+        jsr l_d6_clip_bits
 _next:
         inc d6_y
         bne +
@@ -979,4 +994,47 @@ _next:
         sta d6_y
 _done:
         inc d6_tc
+        rts
+_glyph:
+        lda l_d6_gl
+        sta tmp6
+        lda l_d6_gl+1
+        sta tmp6+1
+        ldy l_d6_row
+        lda (tmp6),y
+        rts
+
+; A glyph row crossing a clip edge: test each pixel, keeping the text column's X.
+l_d6_clip_bits:
+        sta l_d6_bits
+        lda d6_x
+        pha
+        lda d6_x+1
+        pha
+        lda #8
+        sta l_d6_cn
+_px:    asl l_d6_bits
+        bcc _bg
+        lda d6_col
+        bra _clip
+_bg:    lda d6_bg
+        cmp #$ff
+        beq _next
+_clip:  pha
+        jsr l_d6_inside
+        bcc _pop
+        jsr d6_addr
+        pla
+        jsr l_d6_put
+        bra _next
+_pop:   pla
+_next:  inc d6_x
+        bne +
+        inc d6_x+1
++       dec l_d6_cn
+        bne _px
+        pla
+        sta d6_x+1
+        pla
+        sta d6_x
         rts

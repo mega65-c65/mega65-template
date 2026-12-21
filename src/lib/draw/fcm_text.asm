@@ -168,6 +168,7 @@ ftext_dec:
         bne +
         lda tmp3
         beq ++
+        txa                             ; emit a zero tens digit after the hundreds
 +       ora #'0'
         jsr ftext_char
 +       pla

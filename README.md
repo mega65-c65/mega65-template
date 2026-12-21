@@ -14,6 +14,10 @@ tilesets, `docs/TILESET_FORMAT.md`). With code overlays (`OVERLAYS=` in `build.b
 `src/lib/README.md`), each overlay becomes its own file on the disk, cut out of the one
 assembly by `tools/cut.py`. (Delete this sentence if the project has none.)
 
+The default asset builder reserves palette entries 0-15 for fixed colours and uses
+16-254 for art. FCM pixel value `$FF` selects the cell's colour-RAM colour, so the
+builder leaves index 255 unused.
+
 Run
 ---
 
