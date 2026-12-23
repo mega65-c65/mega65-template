@@ -506,10 +506,13 @@ l_tfd_is_next:
         bne -
         bra l_tfd_is_same
 l_tfd_is_end:
-        ; the rest of the entry's name must be padding
-        lda [tui_fp],z
+        ; the rest of the entry's name must be padding, all of it ("FOO" is not "FOO BAR")
+-       lda [tui_fp],z
         cmp #32
         bne l_tfd_is_diff
+        inz
+        cpz #TFD_NAME_LEN
+        bne -
 l_tfd_is_same:
         ldz #TFD_NAME_LEN + 1
         lda [tui_fp],z

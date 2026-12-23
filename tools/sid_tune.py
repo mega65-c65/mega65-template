@@ -84,9 +84,15 @@ def parse(data):
     start = start or 1
     if not 1 <= start <= songs:
         fail(f'start song {start} outside 1-{songs}')
-    if start <= 32 and speed >> (start - 1) & 1:
-        fail(f'song {start} is timed by a CIA timer; only frame-driven (VBI) tunes are supported')
     flags = struct.unpack('>H', data[0x76:0x78])[0] if ver >= 2 and len(data) >= 0x78 else 0
+    # Speed bit for the song (HVSC SID_file_format): bit n-1 for songs 1-32; above 32, bit 31
+    # applies, except in PSIDv1 and PlaySID-specific files (flags bit 1), where the bits wrap.
+    if ver == 1 or flags & 2:
+        speed_bit = (start - 1) % 32
+    else:
+        speed_bit = min(start, 32) - 1
+    if speed >> speed_bit & 1:
+        fail(f'song {start} is timed by a CIA timer; only frame-driven (VBI) tunes are supported')
     text = lambda a, b: data[a:b].split(b'\0')[0].decode('latin-1').strip()
     return dict(load=load, body=bytearray(body), init=init, play=play, songs=songs,
                 start=start, flags=flags, name=text(0x16, 0x36), author=text(0x36, 0x56),

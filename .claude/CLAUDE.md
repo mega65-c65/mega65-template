@@ -270,6 +270,12 @@ Then install your own `$FFFE` IRQ.
 - Double-buffer by flipping `$D060`-`$D063` in an IRQ below the playfield.
 - **Xemu ignores mid-frame `TEXTXPOS`/side-border changes**, so raster splits for scrolling don't
   work there. Bake fine scroll into the framebuffer instead.
+- **A 16-bit row must be drawn in one raster line (2592 cycles at 81 MHz).** That is about 16
+  cycles a full-colour cell or GOTOX, 8 for others, and on the first line of each text row 2
+  more a cell (the screen-row copy). Overrun, and real hardware shows a black line across every
+  text row; Xemu doesn't. retro-gridiron's 153-cell RRB rows did this. Set DBLRR with NORRDEL clear
+  (`$D051` = `$40`) and CHRYSCL (`$D05B`) = 0 for long rows (NORRDEL, set at reset, shows a line
+  while it is still being drawn, so late RRB sprites lose pixels on the left: striped players); see MEGA65_NOTES "RRB", "Raster time". mega65-emu models it.
 - Turn hot registers off (`$D05D` bit 7) so `$D016`-style writes don't undo your layout.
 - Palette bytes are nibble-swapped: `$D100`/`$D200`/`$D300` take `(v & 15) << 4 | v >> 4`.
 - `TEXTXPOS` and the side border are in H640 units (2 per H320 pixel).

@@ -46,10 +46,19 @@
 ;
 ; Uses ptr0, ptr1, ptr2, tmp0-tmp3, tmp6, tmp7 (and the DMA routines' tmp4/tmp5); leaves Z = 0.
 ; Needs lib/core/dma.asm. The objects of one row overlap in slot order: later ones are on top.
-; Limits: the VIC-IV draws a row's characters in the time of one raster line, so keep
-; RRB_COLS + RRB_SLOTS * (RRB_W + 1) moderate (64 cells by default; the test disk's 76 work in
-; Xemu and in the mega65-emu emulator, not yet checked on hardware). Mid-frame rrb_put without double buffering would tear: always draw
-; into the back buffer between rrb_begin and rrb_flip.
+; Limits: the VIC-IV draws a row's characters in the time of one raster line (2592 cycles at
+; 81 MHz): about 16 cycles a full-colour cell (empty slots' GOTOX 320 included) and 8 for others,
+; and on the first line of each text row 2 more a cell for the screen-row copy. A row that
+; overruns shows on hardware as a black line across every text row (docs/MEGA65_NOTES.md, "Raster
+; time"). The 128-cell limit below keeps even that line under ~2400 cycles; for longer rows set
+; DBLRR with NORRDEL clear ($D051 = $40) and CHRYSCL ($D05B) = 0, which gives each render two
+; lines. NORRDEL (bit 7) is set at reset, and then the render writes the buffer half the next line
+; shows: slots painted late in a long row come after the beam on the left of the screen, and the
+; sprites lose pixels there (stripes with DBLRR). The VIC-IV also shows each line only up to the
+; last pixel painted: when a row's last slot holds an object, the line is the background colour
+; from that object to the right edge (TODO: a fixed GOTOX RRB_OFFSCREEN + blank after the slots,
+; as retro-gridiron has). Mid-frame rrb_put without double
+; buffering would tear: always draw into the back buffer between rrb_begin and rrb_flip.
 ;=======================================================================================
 
         .weak
@@ -538,31 +547,55 @@ l_rms_p:
 l_rms_c:
         ldy #0                          ; y
 l_rms_y:
-        ; source row = p*8 + y - s (signed byte, -7..)
+        ; source row tmp7 = p*8 + y - s, a word (objects over 15 rows reach row 128+)
         lda tmp2
-        asl a
-        asl a
-        asl a
-        sta tmp0
+        sta tmp7
+        lda #0
+        sta tmp7+1
+        asl tmp7
+        rol tmp7+1
+        asl tmp7
+        rol tmp7+1
+        asl tmp7
+        rol tmp7+1
         tya
         clc
-        adc tmp0
-        sec
+        adc tmp7
+        sta tmp7
+        bcc +
+        inc tmp7+1
++       sec
+        lda tmp7
         sbc tmp1
-        bmi l_rms_zero
-        sta tmp0
-        lda rrb_obj_h
-        asl a
-        asl a
-        asl a
-        cmp tmp0
-        beq l_rms_zero                  ; row >= h*8: below the picture
-        bcc l_rms_zero
-        ; ptr2 = ptr0 + row * RRB_W * 8 + c * 8
-        lda tmp0
-        sta MULTINA
+        sta tmp7
+        lda tmp7+1
+        sbc #0
+        sta tmp7+1
+        bcc l_rms_zero                  ; row < 0: above the picture
+        lda rrb_obj_h                   ; tmp6 = h*8
+        sta tmp6
         lda #0
+        sta tmp6+1
+        asl tmp6
+        rol tmp6+1
+        asl tmp6
+        rol tmp6+1
+        asl tmp6
+        rol tmp6+1
+        lda tmp7+1
+        cmp tmp6+1
+        bcc l_rms_in
+        bne l_rms_zero                  ; row >= h*8: below the picture
+        lda tmp7
+        cmp tmp6
+        bcs l_rms_zero
+l_rms_in:
+        ; ptr2 = ptr0 + row * RRB_W * 8 + c * 8
+        lda tmp7
+        sta MULTINA
+        lda tmp7+1
         sta MULTINA+1
+        lda #0
         sta MULTINA+2
         sta MULTINA+3
         sta MULTINB+1
