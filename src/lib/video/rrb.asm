@@ -6,7 +6,8 @@
 ; Each screen row holds RRB_COLS background cells (FCM, NCM or plain text characters,
 ; built once in a template) and then RRB_SLOTS overlay slots. A slot is a GOTOX cell
 ; (move to pixel X, transparent background) and RRB_W characters drawn from there, over
-; the background. An empty slot is a GOTOX past the right edge and blank characters.
+; the background. An empty slot is a GOTOX past the right edge and blank characters. A fixed
+; terminator (GOTOX past the right edge + a blank) ends every row.
 ;
 ;   rrb_init         set the mode (H320, CHR16, full-colour chars >= $100), build the
 ;                    template (background cells blank, every slot empty), copy it to both
@@ -55,10 +56,10 @@
 ; lines. NORRDEL (bit 7) is set at reset, and then the render writes the buffer half the next line
 ; shows: slots painted late in a long row come after the beam on the left of the screen, and the
 ; sprites lose pixels there (stripes with DBLRR). The VIC-IV also shows each line only up to the
-; last pixel painted: when a row's last slot holds an object, the line is the background colour
-; from that object to the right edge (TODO: a fixed GOTOX RRB_OFFSCREEN + blank after the slots,
-; as retro-gridiron has). Mid-frame rrb_put without double
-; buffering would tear: always draw into the back buffer between rrb_begin and rrb_flip.
+; last pixel painted, so every row ends with a fixed terminator after the slots (GOTOX
+; RRB_OFFSCREEN + a blank, RRB_TERM_CELLS): without it, a row whose last slot holds an object
+; would be the background colour from that object to the right edge. Mid-frame rrb_put without
+; double buffering would tear: always draw into the back buffer between rrb_begin and rrb_flip.
 ;=======================================================================================
 
         .weak
@@ -75,7 +76,8 @@ RRB_TPL_COL     = $43000                ; ... and colour bytes (both chip RAM)
 RRB_BLANK_ADDR  = $43FC0                ; a 64-byte all-zero FCM character
         .endweak
 
-RRB_CELLS       = RRB_COLS + RRB_SLOTS * (RRB_W + 1)
+RRB_TERM_CELLS  = 2                     ; GOTOX RRB_OFFSCREEN + a blank, after the slots
+RRB_CELLS       = RRB_COLS + RRB_SLOTS * (RRB_W + 1) + RRB_TERM_CELLS
 RRB_ROW_BYTES   = RRB_CELLS * 2
 RRB_BUF_BYTES   = RRB_ROWS * RRB_ROW_BYTES
 RRB_SLOT_BYTES  = (RRB_W + 1) * 2
@@ -186,6 +188,21 @@ l_ri_slot:
         bne -
         dex
         bne l_ri_slot
+        ; the terminator: GOTOX RRB_OFFSCREEN + a blank, so the last pixel painted is always
+        ; off the right edge (the VIC-IV shows each line only up to the last pixel painted;
+        ; without it a row whose last slot holds an object is the background colour from
+        ; that object to the right edge on hardware). rrb_put never writes it.
+        lda #<RRB_OFFSCREEN
+        sta [ptr0],z
+        lda #$90
+        sta [ptr1],z
+        inz
+        lda #>RRB_OFFSCREEN
+        sta [ptr0],z
+        lda #0
+        sta [ptr1],z
+        inz
+        jsr l_rrb_blank_cell
         clc                             ; next row
         lda ptr0
         adc #<RRB_ROW_BYTES

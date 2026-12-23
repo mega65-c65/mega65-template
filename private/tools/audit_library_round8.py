@@ -1,4 +1,4 @@
-"""Further audit fixtures: tall RRB objects and PSID timing validation."""
+﻿"""Further audit fixtures: tall RRB objects and PSID timing validation."""
 import json
 import struct
 import sys
@@ -38,6 +38,68 @@ for height in (16,17):
         data=f'audit_pixels: .fill {height*8*16}, 3\n',
         checks=['expect mem $20000 03 03 03 03 03 03 03 03',
                 f'expect mem ${address:x} 03 03 03 03 03 03 03 03'])
+
+# A row whose last slot holds an object: the VIC-IV shows each line only up to the last pixel
+# painted, so without the row terminator the rest of the line is the background colour (black).
+# Row 5's background cells are solid colour 3 (cyan); all 8 slots hold objects, the last at x 84.
+body='''        jsr rom_unprotect
+        jsr rrb_init
+        lda #<rrb_irq
+        sta irq_hook
+        lda #>rrb_irq
+        sta irq_hook+1
+        lda #0
+        sta $d021
+        sta $d100
+        sta $d200
+        sta $d300
+        sta $d103
+        lda #$ff
+        sta $d203
+        sta $d303
+''' + word('tmp4','$0000')+word('tmp5',128)+'''
+        lda #3
+        ldx #0
+        ldy #2
+        jsr dma_fill
+''' + word('rrb_char','$20000 / 64')+'''
+        lda #0
+        sta rrb_cflags
+        sta rrb_ccol
+        ldx #39
+-       ldy #5
+        phx
+        jsr rrb_bg_set
+        plx
+        dex
+        bpl -
+        jsr rrb_begin
+        lda #5
+        sta rrb_row
+        lda #0
+        sta rrb_x+1
+        ldx #0
+-       txa
+        asl a
+        asl a
+        sta rrb_x
+        txa
+        asl a
+        asl a
+        asl a
+        clc
+        adc rrb_x
+        sta rrb_x                       ; x = 12 * slot
+        phx
+        jsr rrb_put
+        plx
+        inx
+        cpx #8
+        bne -
+        jsr rrb_present
+'''
+CASES['rrb_row_end']=dict(modules=CORE+['video/rrb'],body=body,
+    checks=['expect pixel 360 190 00FFFF','expect pixel 680 190 00FFFF'])
 
 for name,query,expected in [('file_dir_prefix','FOO',1),
                             ('file_dir_exact_control','FOO BAR',0),

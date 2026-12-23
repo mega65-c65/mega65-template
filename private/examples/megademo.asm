@@ -69,7 +69,7 @@ MOUSE_MAX_X     = 639
 MOUSE_MAX_Y     = 399
 GUI_BACK        = $8400000              ; the desktop draws off-screen, then copies (no flicker)
 SCREEN_C        = $1800                 ; video_fcm's picture screen: out of the window
-RRB_SLOTS       = 10                    ; 40 + 10 * 3 = 70 cells a row
+RRB_SLOTS       = 10                    ; 40 + 10 * 3 + 2 = 72 cells a row
 FTEXT_FONT      = c64font
 FTEXT_BIG       = 1                     ; fcm_text's block letters
 PAL_RAINBOW     = 1                     ; palette.asm's pal_rainbow
