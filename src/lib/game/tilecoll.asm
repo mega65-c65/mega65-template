@@ -8,7 +8,10 @@
 ;   $00          empty
 ;   $01          solid
 ;   $02          one-way platform: a floor only for feet coming down onto its top row;
-;                never a wall or a ceiling (bodies jump up through it)
+;                never a wall or a ceiling (bodies jump up through it). TC_ONEWAY2 can name
+;                a second one-way value from $03-$3F (a ladder's top: a floor that is also
+;                climbable), and tc_no_oneway non-zero makes one-way cells no floor at all
+;                (a body climbing down through one, or dropping through)
 ;   $03-$3F      not solid; the game's meaning (hazard, coin, water, ladder, door ...)
 ;   $40-$7F      solid; the game's meaning (? blocks, bricks ...): wall, floor, ceiling
 ;   $80-$FF      slope, profile (value & $7F) in TC_SLOPE_TAB: 16 bytes a profile, one a
@@ -52,6 +55,7 @@ TC_MAX_ROWS     = 32                    ; rows the row table has room for
 TC_STEP_UP      = 4                     ; tc_ground's window for a grounded body (pixels)
 TC_EDGE         = $01                   ; what lies left and right of the map
 TC_SLOPE_TAB    = 0                     ; slope profiles (0: none, slopes are solid)
+TC_ONEWAY2      = $02                   ; a second one-way value ($02: none)
         .endweak
 
 tc_w:           .word 0                 ; map width in cells
@@ -62,6 +66,7 @@ tc_y:           .word 0
 tc_y0:          .word 0                 ; tc_ground: feet before the move ...
 tc_y1:          .word 0                 ; ... and after it
 tc_snap:        .byte 0                 ; tc_ground: non-zero for a grounded body
+tc_no_oneway:   .byte 0                 ; non-zero: one-way cells are no floor
 tc_cx:          .word 0                 ; cell of the last probe
 tc_cy:          .byte 0
 tc_hit_y:       .word 0                 ; tc_ground: the floor row found
@@ -224,6 +229,10 @@ tc_floor_pt:
         beq l_tcf_yes
         cmp #2
         beq l_tcf_oneway
+        .if TC_ONEWAY2 != 2
+        cmp #TC_ONEWAY2
+        beq l_tcf_oneway
+        .endif
         cmp #$40
         bcc l_tcf_no
         cmp #$80
@@ -264,6 +273,8 @@ tc_floor_pt:
         rts
         .endif
 l_tcf_oneway:
+        lda tc_no_oneway
+        bne l_tcf_no
         lda tc_y                        ; only its top row ...
         and #15
         bne l_tcf_no

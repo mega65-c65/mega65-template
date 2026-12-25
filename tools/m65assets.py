@@ -6,6 +6,7 @@ layout (which sheets, palette entries, attic addresses).
   quantize                  every art colour -> one of `count` palette entries
   encode_blit               sprites -> lib/draw/blit.asm format (column-major, 512 bytes each) + boxes
   encode_hws16              16 px wide sprite rows -> lib/video/hwsprite.asm 16-colour format
+  font_png                  a 128 x 48 PNG font -> 1024 bytes of 8x8 characters, screen-code order
   write_parts               data -> files packed for lib/files/unpack.asm (2-byte PRG header)
   write_palette / write_manifest / write_boxes / write_gen   src/gen/*.asm
 Pixels with alpha < 128 are transparent. Palette tables are raw r/g/b (lib/video/palette.asm
@@ -122,6 +123,37 @@ def encode_hws16(rows, lookup, x0=0):
         for b in range(8):
             pix = [lookup[r[x0 + b * 2 + i]] if r[x0 + b * 2 + i] is not None else 0 for i in range(2)]
             out.append(pix[0] << 4 | pix[1])
+    return out
+
+
+def font_png(path):
+    """A 1-bit 8x8 font from a 128 x 48 PNG: 16 x 6 glyphs, ASCII 32-127 in order; any pixel
+    unlike the top-left one is lit. Returns 1024 bytes in screen-code order, ready to copy
+    over the character set (ASCII 64-95 -> 0-31, 32-63 -> 32-63; the last glyph, ASCII 127,
+    goes to $53, where the ROM font has its heart; lower case isn't kept). From jumpmaker65."""
+    im = Image.open(path).convert('RGB')
+    if im.size != (128, 48):
+        raise ValueError('%s must be 128 x 48 pixels (16 x 6 glyphs of 8x8), not %d x %d'
+                         % ((path,) + im.size))
+    bg = im.getpixel((0, 0))
+    out = bytearray(1024)
+    for code in range(96):
+        a = code + 32
+        if a < 64:
+            sc = a
+        elif a < 96:
+            sc = a - 64
+        elif a == 127:
+            sc = 0x53
+        else:
+            continue
+        cx, cy = (code % 16) * 8, (code // 16) * 8
+        for y in range(8):
+            b = 0
+            for x in range(8):
+                if im.getpixel((cx + x, cy + y)) != bg:
+                    b |= 0x80 >> x
+            out[sc * 8 + y] = b
     return out
 
 

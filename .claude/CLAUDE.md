@@ -141,12 +141,14 @@ asking: build, run the harness, read the screenshot.
 
   ADDR can be a label from `target/*.lbl`, for example `poke:dbg_joy=10` to inject joystick fire.
   Xemu writes the screenshot on exit. Read it with the Read tool and check it.
+- **mega65-emu scripts:** `python private\tools\me_test.py private\tests\X.txt` runs a mega65-emu `--script` test (`run`, `joy`, `poke`, `expect`, `screenshot`) against the built D81 with its labels; its header lists the commands.
 - Give the program `dbg_*` bytes for the harness to poke: `dbg_joy` (OR'd into the joystick),
   `dbg_god`, `dbg_level` and so on.
 - **Each poke or peek takes about 0.3 s**, and peeks before the exit delay the screenshot too, which is many frames, more still in sleepless mode. So
   "press for 2 frames" can't be done with pokes; a held direction auto-repeats. Give the
   program a frame-timed input script instead: pairs of (joystick bits, frames) that it plays
-  into `dbg_joy`. In sleepless mode, idle timers such as a title's demo countdown run out
+  into `dbg_joy` (`lib/input/input.asm` with `INPUT_SCRIPT = 1` has one: `dbg_script`,
+  `dbg_scr_on`, `dbg_script_step`). In sleepless mode, idle timers such as a title's demo countdown run out
   within a couple of seconds, so poke early or suspend the timer while a script runs.
 - Count the frames actually drawn as well as `frame_count`: a long computation with no frames
   (an AI search) shows up as a gap.

@@ -24,6 +24,10 @@
 ;                    rrb_cflags / rrb_ccol (colour RAM bytes of those characters, e.g. 0 / 0
 ;                    for FCM, $08 / colour for NCM; $40 flips them horizontally).
 ;                    Carry set if the row had no free slot (the object row isn't drawn).
+;                    The slot's characters are rrb_char + c * rrb_cstep (c = 0 .. RRB_W-1;
+;                    rrb_cstep defaults to 1: consecutive). A column-major object (each
+;                    8-pixel column's characters consecutive, so a column is one byte
+;                    stream that one DMA can shift vertically) sets it to its rows.
 ;   rrb_put_obj      a whole object at a pixel position, from rrb_make_shifts' characters:
 ;                    rrb_x, rrb_y (signed word, pixels from the top: rows above or below
 ;                    the screen are skipped), rrb_char = the first character of the set,
@@ -36,6 +40,16 @@
 ;                    every non-zero pixel (a palette offset for recoloured copies).
 ;                    Character (shift s, row p, column c) = ptr1 / 64 + (s * (h+1) + p) *
 ;                    RRB_W + c, which is what rrb_put_obj uses.
+;   Under layer (RRB_UNDER > 0): each row starts with a GOTOX and RRB_UNDER more
+;                    background cells (opaque: their colour 0 is the background colour),
+;                    drawn first, then a transparent GOTOX and the RRB_COLS cells over them
+;                    (their colour 0 shows the under layer), then the slots. Both layers
+;                    and every object start RRB_XOFF (8) pixels left of the screen, under
+;                    the left border, so a layer can be fine-scrolled on its own: its
+;                    GOTOX (screen byte 0 of the row; RRB_UNDER_OFF and RRB_BG_OFF are the
+;                    two layers' offsets in a row) moves it 0-15 pixels. rrb_x stays
+;                    "pixels from the text start + RRB_XOFF", so callers don't change.
+;                    lib/game/tilemap.asm draws a parallax layer into it (TM_UNDER).
 ;   rrb_flip         show the buffer just drawn at the next frame IRQ (doesn't wait); the
 ;                    next rrb_begin must come after that IRQ (wait_frame). rrb_textx (the
 ;                    text start, VIC4_TEXTXPOS, default $50) is shown with it: a fine
@@ -74,18 +88,34 @@ RRB_COL1        = $2000
 RRB_TPL         = $42000                ; template: screen bytes ...
 RRB_TPL_COL     = $43000                ; ... and colour bytes (both chip RAM)
 RRB_BLANK_ADDR  = $43FC0                ; a 64-byte all-zero FCM character
+RRB_UNDER       = 0                     ; cells of an under layer (0: none; 41 to scroll)
         .endweak
 
+        .if RRB_UNDER > 0
+RRB_XOFF        = 8                     ; layers and objects start this far left
+RRB_LEAD        = RRB_UNDER + 2         ; cells before the background cells
+        .else
+RRB_XOFF        = 0
+RRB_LEAD        = 0
+        .endif
+RRB_UNDER_OFF   = 2                     ; (bytes in a row) the under layer's first cell
+RRB_BG_OFF      = RRB_LEAD * 2          ; the background cells (their GOTOX 2 before)
+RRB_TEXTX0      = $50 - RRB_XOFF * 2    ; text start with no fine scroll
+
 RRB_TERM_CELLS  = 2                     ; GOTOX RRB_OFFSCREEN + a blank, after the slots
-RRB_CELLS       = RRB_COLS + RRB_SLOTS * (RRB_W + 1) + RRB_TERM_CELLS
+RRB_CELLS       = RRB_LEAD + RRB_COLS + RRB_SLOTS * (RRB_W + 1) + RRB_TERM_CELLS
 RRB_ROW_BYTES   = RRB_CELLS * 2
 RRB_BUF_BYTES   = RRB_ROWS * RRB_ROW_BYTES
 RRB_SLOT_BYTES  = (RRB_W + 1) * 2
 RRB_BLANK       = RRB_BLANK_ADDR / 64
-RRB_OFFSCREEN   = 320                    ; GOTOX of an empty slot: the right border. Its
-                                         ; characters are blank (see-through). Past 320,
-                                         ; Xemu fills the gap from the border to the GOTOX
-                                         ; with a blue stripe over the border
+RRB_OFFSCREEN   = 320 + RRB_XOFF         ; GOTOX of an empty slot: the right border (the
+                                         ; screen's 320, past RRB_XOFF). Its characters are
+                                         ; blank (see-through). Further right, Xemu fills
+                                         ; the gap from the border to the GOTOX with a blue
+                                         ; stripe over the border. The terminator here
+                                         ; makes every line paint up to the right edge even
+                                         ; with the fine scroll (the text start up to 7
+                                         ; pixels further left)
         .cerror RRB_ROW_BYTES > 256, "RRB rows over 128 cells (rrb_init indexes a row with Z)"
         .cerror RRB_SCR1 - RRB_SCR0 < RRB_BUF_BYTES || RRB_COL1 - RRB_COL0 < RRB_BUF_BYTES, "RRB buffers overlap"
 
@@ -97,13 +127,14 @@ rrb_cflags:     .byte 0
 rrb_ccol:       .byte 0
 rrb_obj_h:      .byte 2
 rrb_shift_add:  .byte 0
+rrb_cstep:      .byte 1                 ; rrb_put: character step between a slot's columns
 rrb_back:       .byte 0                 ; buffer being drawn (0/1)
-rrb_textx:      .byte $50               ; text start for the buffer being drawn
+rrb_textx:      .byte RRB_TEXTX0        ; text start for the buffer being drawn
 l_rrb_req:      .byte 0                 ; 0 none, 1 show 0, 2 show 1
-l_rrb_tx:       .byte $50               ; rrb_textx as it was at rrb_flip
+l_rrb_tx:       .byte RRB_TEXTX0        ; rrb_textx as it was at rrb_flip
 l_rrb_used:     .fill RRB_ROWS
-l_rrb_rowlo:    .byte <(range(RRB_ROWS) * RRB_ROW_BYTES + RRB_COLS * 2)
-l_rrb_rowhi:    .byte >(range(RRB_ROWS) * RRB_ROW_BYTES + RRB_COLS * 2)
+l_rrb_rowlo:    .byte <(range(RRB_ROWS) * RRB_ROW_BYTES + (RRB_LEAD + RRB_COLS) * 2)
+l_rrb_rowhi:    .byte >(range(RRB_ROWS) * RRB_ROW_BYTES + (RRB_LEAD + RRB_COLS) * 2)
 l_rrb_slotoff:  .byte range(RRB_SLOTS) * RRB_SLOT_BYTES
 l_rrb_scr:      .dword RRB_SCR0, RRB_SCR1
 l_rrb_col:      .word RRB_COL0, RRB_COL1
@@ -130,9 +161,10 @@ rrb_init:
         sta VIC4_CHRCOUNT
         lda #RRB_ROWS
         sta VIC4_DISPROWS
-        lda #$50                        ; default text position / side border
-        sta VIC4_TEXTXPOS
+        lda #$50                        ; side border
         sta VIC4_SDBDRWD
+        lda #RRB_TEXTX0                 ; text position
+        sta VIC4_TEXTXPOS
         ; the blank character
         lda #<RRB_BLANK_ADDR
         sta tmp4
@@ -165,6 +197,16 @@ rrb_init:
         sta tmp0
 l_ri_row:
         ldz #0
+        .if RRB_UNDER > 0
+        lda #$10                        ; the under layer: GOTOX RRB_XOFF, opaque ...
+        jsr l_rrb_gotox
+        ldx #RRB_UNDER
+-       jsr l_rrb_blank_cell
+        dex
+        bne -
+        lda #$90                        ; ... then GOTOX RRB_XOFF, transparent
+        jsr l_rrb_gotox
+        .endif
         ldx #RRB_COLS
 l_ri_bg:
         jsr l_rrb_blank_cell
@@ -234,6 +276,20 @@ l_ri_slot:
         sta rrb_back
         rts
 
+        .if RRB_UNDER > 0
+; a GOTOX RRB_XOFF at [ptr0],z / [ptr1],z, A = its colour byte 0; Z += 2
+l_rrb_gotox:
+        sta [ptr1],z
+        lda #RRB_XOFF
+        sta [ptr0],z
+        inz
+        lda #0
+        sta [ptr0],z
+        sta [ptr1],z
+        inz
+        rts
+        .endif
+
 ; one blank background cell at [ptr0],z / [ptr1],z; Z += 2
 l_rrb_blank_cell:
         lda #<RRB_BLANK
@@ -288,8 +344,8 @@ rrb_bg_set:
         ldz #0
         rts
         .cerror (RRB_TPL & $ff) != 0 || (RRB_TPL_COL & $ff) != 0, "RRB templates must be page aligned"
-l_rrb_tpl_lo:   .byte <(range(RRB_ROWS) * RRB_ROW_BYTES)
-l_rrb_tpl_hi:   .byte >(range(RRB_ROWS) * RRB_ROW_BYTES)
+l_rrb_tpl_lo:   .byte <(range(RRB_ROWS) * RRB_ROW_BYTES + RRB_BG_OFF)
+l_rrb_tpl_hi:   .byte >(range(RRB_ROWS) * RRB_ROW_BYTES + RRB_BG_OFF)
 
 rrb_begin:
         lda #<RRB_TPL
@@ -397,12 +453,15 @@ rrb_put:
         lda #$0f
         sta ptr1+3
         ldz #0
-        lda rrb_x                       ; GOTOX x, transparent background
+        clc                             ; GOTOX x (+ RRB_XOFF), transparent background
+        lda rrb_x
+        adc #RRB_XOFF
         sta [ptr0],z
         lda #$90
         sta [ptr1],z
         inz
         lda rrb_x+1
+        adc #0
         and #3
         sta [ptr0],z
         lda #0
@@ -423,8 +482,13 @@ rrb_put:
         lda rrb_ccol
         sta [ptr1],z
         inz
-        inw tmp6
-        dex
+        clc                             ; next character: + rrb_cstep
+        lda tmp6
+        adc rrb_cstep
+        sta tmp6
+        bcc +
+        inc tmp6+1
++       dex
         bne -
         ldz #0
 l_rp_skip:
@@ -435,6 +499,8 @@ l_rp_full:
         rts
 
 rrb_put_obj:
+        lda #1                          ; its sets are row-major (rrb_make_shifts)
+        sta rrb_cstep
         ; row0 = y >> 3 (signed), shift = y & 7
         lda rrb_y
         and #7

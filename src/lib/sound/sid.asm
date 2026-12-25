@@ -93,7 +93,13 @@ sid_init:
         .endif
         rts
 
+; A = effect: play it (carry set if a higher-priority effect kept the voice). Keeps X.
 sfx_play:
+        phx
+        jsr l_sfx_play
+        plx
+        rts
+l_sfx_play:
         tay
         ldx sfx_voice,y
         lda l_sfx_vidx,x

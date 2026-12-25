@@ -32,7 +32,9 @@
 ;   act_draw         X = slot: rrb_put_obj at its place, characters act_t_char + act_anim
 ;                    (act_anim: a character offset, for frames / facing). An object left of
 ;                    the screen's first cell isn't drawn (RRB can't clip on the left)
-;   act_move         X = slot: gravity (unless ACTF_NOGRAV), then x += vx with walls, then
+;   act_move         X = slot: gravity (act_gravity, at most act_max_fall; words that start
+;                    as ACT_GRAVITY / ACT_MAX_FALL and may change at run time, e.g. in
+;                    water or from a game's settings; unless ACTF_NOGRAV), then x += vx with walls, then
 ;                    y += vy with the swept floor probe (feet at the centre and both sides:
 ;                    a slope under the centre decides) or the ceiling probe (centre first).
 ;                    Sets ACTF_GROUND / WALL_L / WALL_R / CEIL and act_gval (floor value),
@@ -99,6 +101,8 @@ act_cur:        .byte 0                 ; slot being updated / drawn
 act_nx:         .word 0                 ; act_spawn position
 act_ny:         .word 0
 act_speed:      .word 0                 ; act_walk speed
+act_gravity:    .word ACT_GRAVITY       ; act_move: added to vy every tick (change it at run time)
+act_max_fall:   .word ACT_MAX_FALL      ; act_move: fastest fall
 l_act_vec:      .word 0
 l_act_best:     .word 0
 l_act_bval:     .byte 0
@@ -303,21 +307,21 @@ act_move:
         bne l_am_x
         clc
         lda act_vyl,x
-        adc #<ACT_GRAVITY
+        adc act_gravity
         sta act_vyl,x
         lda act_vyh,x
-        adc #>ACT_GRAVITY
+        adc act_gravity+1
         sta act_vyh,x
         bmi l_am_x                      ; rising
-        cmp #>ACT_MAX_FALL
+        cmp act_max_fall+1
         bcc l_am_x
         bne +
         lda act_vyl,x
-        cmp #<ACT_MAX_FALL
+        cmp act_max_fall
         bcc l_am_x
-+       lda #<ACT_MAX_FALL
++       lda act_max_fall
         sta act_vyl,x
-        lda #>ACT_MAX_FALL
+        lda act_max_fall+1
         sta act_vyh,x
         ; ---- horizontal ----
 l_am_x:

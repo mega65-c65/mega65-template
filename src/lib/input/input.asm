@@ -14,7 +14,18 @@
 ; A joystick in port 1 shares the keyboard's row lines ($DC01): while it is pushed, every
 ; column scan sees its bits as pressed keys. The rows it holds are masked out of the
 ; keyboard scan (joy_key_mask), so it doesn't type phantom keys (from mega65-smb3).
+;
+; Test input (INPUT_SCRIPT = 1): dbg_script holds pairs (joystick bits, frames), ended by a
+; 0 frame count. The test harness pokes the pairs, then dbg_scr_on = 1; call dbg_script_step
+; once a frame before read_input and it plays them into dbg_joy, one frame a step, exactly
+; (pokes take ~0.3 s each, so "hold right for 3 frames" can't be done with pokes). At the end
+; it clears dbg_scr_on and dbg_joy. INPUT_SCRIPT_LEN bytes (default 128: 63 steps).
 ;=======================================================================================
+        .weak
+INPUT_SCRIPT    = 0
+INPUT_SCRIPT_LEN = 128
+        .endweak
+
 JOY_UP          = $01
 JOY_DOWN        = $02
 JOY_LEFT        = $04
@@ -175,3 +186,36 @@ key_extra:      .byte 0
 key_new:        .byte 0
 key_prev_inv:   .byte $ff
 dbg_joy:        .byte 0                 ; injected by the test harness
+
+        .if INPUT_SCRIPT
+dbg_scr_on:     .byte 0
+dbg_scr_pos:    .byte 0
+dbg_scr_left:   .byte 0
+dbg_script:     .fill INPUT_SCRIPT_LEN
+        .cerror INPUT_SCRIPT_LEN > 256, "INPUT_SCRIPT_LEN is at most 256"
+
+dbg_script_step:
+        lda dbg_scr_on
+        beq l_dss_out
+        lda dbg_scr_left
+        bne l_dss_run
+        ldx dbg_scr_pos
+        lda dbg_script+1,x
+        beq l_dss_end
+        sta dbg_scr_left
+        lda dbg_script,x
+        sta dbg_joy
+        inx
+        inx
+        stx dbg_scr_pos
+l_dss_run:
+        dec dbg_scr_left
+l_dss_out:
+        rts
+l_dss_end:
+        lda #0
+        sta dbg_scr_on
+        sta dbg_scr_pos
+        sta dbg_joy
+        rts
+        .endif
