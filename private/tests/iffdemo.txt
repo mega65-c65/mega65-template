@@ -1,0 +1,22 @@
+# private/examples/iffdemo.asm (lib/files/iff.asm): load, show, save, reload, compare.
+#   sh private/tests/iff_build.sh [iffdemo -D IFD_BUF=1]
+#   cp private/temp/iff/iffdemo.d81 private/temp/iff/iffdemo.lbl target/   (me_test looks there)
+#   python private/tools/me_test.py private/tests/iffdemo.txt --name iffdemo
+# then delete target/iffdemo.*. The saved OUT1-3.IFF can be checked with iff_verify.py.
+run 900
+run until @ifd_done != 0 max 30000
+expect @ifd_done == 1
+expect @ifd_err1 == 0
+expect @ifd_err2 == 0
+expect @ifd_err3 == 0
+expect @ifd_err4 == 0
+expect @ifd_err5 == 0
+expect @ifd_err6 == 0
+expect @ifd_err7 == 0
+expect @ifd_err8 == 0
+expect @@ifd_cmp1 == 0
+expect @@ifd_cmp2 == 0
+expect @@ifd_cmp3 == 0
+expect @ifd_palbad == 0
+expect @ifd_hdr3 == 0
+screenshot "iffdemo.png"

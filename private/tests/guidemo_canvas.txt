@@ -1,0 +1,31 @@
+# private/examples/guidemo.asm's canvas (GK_CANVAS): build guidemo as src/main.asm, then
+#   python private/tools/me_test.py private/tests/guidemo_canvas.txt
+# The canvas is at screen 380,121 (window 60,30 + client 4,15 + gadget 316,76), 188 x 44.
+run 1200
+expect @cv_mx == $5e
+# click at canvas 50,20 (screen 430,141)
+poke gui_dbg_evn 0
+poke gui_dbg_evp 0
+poke gui_dbg_ev 4 $ae 1 $8d 0  2 $ae 1 $8d 0  3 $ae 1 $8d 0
+poke gui_dbg_evn 3
+run 30
+expect @cv_mx == $32
+expect @cv_my == $14
+screenshot "guidemo_canvas1.png"
+# press, then drag to the bottom right of the screen: kept inside (187, 43)
+poke gui_dbg_evn 0
+poke gui_dbg_evp 0
+poke gui_dbg_ev 4 $ae 1 $8d 0  2 $ae 1 $8d 0  4 $7f 2 $c7 0  3 $7f 2 $c7 0
+poke gui_dbg_evn 4
+run 30
+expect @cv_mx == $bb
+expect @cv_my == $2b
+# and to the top left: (0, 0)
+poke gui_dbg_evn 0
+poke gui_dbg_evp 0
+poke gui_dbg_ev 4 $ae 1 $8d 0  2 $ae 1 $8d 0  4 0 0 0 0  3 0 0 0 0
+poke gui_dbg_evn 4
+run 30
+expect @cv_mx == 0
+expect @cv_my == 0
+screenshot "guidemo_canvas2.png"

@@ -16,8 +16,11 @@
 ; ifd_size1 / ifd_size2 the BODY sizes written, ifd_done = 1 at the end (2 = phase 1 only);
 ; phase 3: ifd_err7 / ifd_err8, ifd_hdr3 (0 = 300x150x5 read back), ifd_cmp3 mismatches.
 ;
-; Built by private/temp/iff/build.ps1 (not the template's build.bat), e.g.
-;   64tass -C -I src -D IFD_PHASE2=0 private/examples/iffdemo.asm
+; -D IFD_BUF=1 puts iff.asm's buffers at $B800 with IFF_BUF (instead of .section bss).
+;
+; Built by private/tests/iff_build.sh (not the template's build.bat), with any defines:
+;   sh private/tests/iff_build.sh iffdemo -D IFD_PHASE2=0
+; private/tests/iffdemo.txt runs it in mega65-emu and checks the results above.
 ;=======================================================================================
         .cpu "45gs02"
         .include "platform.asm"
@@ -26,7 +29,11 @@
 
         .weak
 IFD_PHASE2      = 1
+IFD_BUF         = 0                     ; 1: the iff buffers at $B800 (IFF_BUF)
         .endweak
+        .if IFD_BUF
+IFF_BUF         = $B800                 ; IFF_BUF_SIZE bytes (1448 at IFF_MAX_W 320)
+        .endif
 
 ; kstream's trampoline is at $1600-$1D40, over video_fcm's default screen B ($1000-$17CF):
 ; screen RAMs up here instead (the program ends below $A000)
@@ -630,3 +637,6 @@ bss_start:
         .dsection bss
 prg_end:
         .cerror * > SCREEN_A, "program runs into the screen RAMs"
+        .if IFD_BUF
+        .cerror IFF_BUF < SCREEN_C + $800 || IFF_BUF + IFF_BUF_SIZE > $C000, "IFF_BUF misplaced"
+        .endif

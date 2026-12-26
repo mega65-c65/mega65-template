@@ -1,0 +1,10 @@
+# private/examples/chaindemo.asm (lib/files/chain.asm): build it as src/main.asm with
+# set M65DEFS=-D CD_AUTO=1, then
+#   python private/tools/me_test.py private/tests/chaindemo.txt
+# It restarts itself from the disk twice (the run count passed at $1D80 each time), then
+# tries a missing file: chain_run comes back with carry set.
+run 900
+run until @cd_done == 2 max 6000
+expect @cd_runs == 3
+expect @$1d80 == 0
+screenshot "chaindemo.png"

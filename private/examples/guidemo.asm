@@ -1,8 +1,9 @@
 ;=======================================================================================
 ; guidemo.asm - lib/gui (src/lib/gui/README.md): a window with a label, a text box, a
-; button, a text view and a list. Type a name and press Hello (or RETURN): the text view
-; greets you. A list row clicked says which. The close box closes the window and opens it
-; again.
+; button, a text view, a list and a canvas (GK_CANVAS: a rectangle the program draws and
+; handles itself). Type a name and press Hello (or RETURN): the text view greets you. A
+; list row clicked says which. Click or drag on the canvas: the marker follows and the
+; status line gives its position. The close box closes the window and opens it again.
 ;
 ; To build it, copy it over src/main.asm and run build.bat (keep the original first).
 ; The screen: 640x200 in 256 colours by default; set M65DEFS=-D GD_ROWS=50 for 640x400
@@ -45,6 +46,7 @@ G_LIST          = 5
 G_STATUS        = 6
 DW2             = 2                     ; (640x400) the second window
 G_TOAST         = 7
+G_CANVAS        = 8
 
         * = $2001                       ; BASIC stub: BANK 0 : SYS 8210
         .word (+), 2026
@@ -74,6 +76,14 @@ boot:
         jsr f640_init
         cli
         jsr gui_init                    ; (after f640_init)
+        lda #<canvas_draw               ; the canvas's routines (one pair for every canvas)
+        sta gui_canvas_draw
+        lda #>canvas_draw
+        sta gui_canvas_draw+1
+        lda #<canvas_input
+        sta gui_canvas_input
+        lda #>canvas_input
+        sta gui_canvas_input+1
         jsr open_demo
         jsr gui_redraw
 
@@ -91,7 +101,8 @@ open_demo:
         #GUI_GAD DW, G_NAME, GK_TEXT, 104, 4, 200, 12, 0, 20, 0
         #GUI_GAD DW, G_HELLO, GK_BUTTON, 316, 2, 80, 16, GGF_DEFAULT, 0, s_hello
         #GUI_GAD DW, G_VIEW, GK_VIEW, 8, 24, 300, 96 + GD_EXTRA, 0, 0, 0
-        #GUI_GAD DW, G_LIST, GK_LIST, 316, 24, 188, 96 + GD_EXTRA, 0, 0, 0
+        #GUI_GAD DW, G_LIST, GK_LIST, 316, 24, 188, 48, 0, 0, 0
+        #GUI_GAD DW, G_CANVAS, GK_CANVAS, 316, 76, 188, 44 + GD_EXTRA, 0, 0, 0
         #GUI_GAD DW, G_STATUS, GK_LABEL, 8, 124 + GD_EXTRA, 496, 10, 0, 0, s_hint
         ldx #0                          ; the text view's first lines: the text marks
 _line:  lda l_lines_lo,x
@@ -259,10 +270,218 @@ _select:
         jmp gui_set_text
 _out:   rts
 
+;---------------------------------------------------------------------------------------
+; the canvas: gui_canvas_draw is called with gui_cv_* = its rectangle on screen and
+; draw640 clipped to it
+canvas_draw:
+        lda gs+GS_PAPER                 ; the paper
+        sta d6_col
+        jsr cv_whole
+        jsr d6_fill
+        jsr cv_mark                     ; cross hairs through the marker
+        lda #GC_SHADOW
+        sta d6_col
+        jsr cv_whole
+        lda cv_py
+        sta d6_y
+        lda cv_py+1
+        sta d6_y+1
+        jsr d6_hline
+        jsr cv_whole
+        lda cv_px
+        sta d6_x
+        lda cv_px+1
+        sta d6_x+1
+        jsr d6_vline
+        lda #GC_RED                     ; and a 5x5 box on it (clipped at the edges)
+        sta d6_col
+        sec
+        lda cv_px
+        sbc #2
+        sta d6_x
+        lda cv_px+1
+        sbc #0
+        sta d6_x+1
+        clc
+        lda d6_x
+        adc #4
+        sta d6_x1
+        lda d6_x+1
+        adc #0
+        sta d6_x1+1
+        sec
+        lda cv_py
+        sbc #2
+        sta d6_y
+        lda cv_py+1
+        sbc #0
+        sta d6_y+1
+        clc
+        lda d6_y
+        adc #4
+        sta d6_y1
+        lda d6_y+1
+        adc #0
+        sta d6_y1+1
+        jmp d6_fill
+
+; d6_x .. d6_y1 = the whole canvas
+cv_whole:
+        lda gui_cv_x
+        sta d6_x
+        lda gui_cv_x+1
+        sta d6_x+1
+        lda gui_cv_y
+        sta d6_y
+        lda gui_cv_y+1
+        sta d6_y+1
+        clc
+        lda gui_cv_x
+        adc gui_cv_w
+        sta d6_x1
+        lda gui_cv_x+1
+        adc gui_cv_w+1
+        sta d6_x1+1
+        lda d6_x1
+        bne +
+        dec d6_x1+1
++       dec d6_x1
+        clc
+        lda gui_cv_y
+        adc gui_cv_h
+        sta d6_y1
+        lda gui_cv_y+1
+        adc gui_cv_h+1
+        sta d6_y1+1
+        lda d6_y1
+        bne +
+        dec d6_y1+1
++       dec d6_y1
+        rts
+
+; cv_px / cv_py = the marker on screen
+cv_mark:
+        clc
+        lda gui_cv_x
+        adc cv_mx
+        sta cv_px
+        lda gui_cv_x+1
+        adc #0
+        sta cv_px+1
+        clc
+        lda gui_cv_y
+        adc cv_my
+        sta cv_py
+        lda gui_cv_y+1
+        adc #0
+        sta cv_py+1
+        rts
+
+; gui_canvas_input: A = GUI_DK_DOWN (a press), GUI_DK_MOVE (a move while held, also
+; outside the canvas), GUI_DK_UP; gui_cv_mx / gui_cv_my = the pointer from its top left
+; (signed). Returns as gui_update does: carry clear, no event.
+canvas_input:
+        cmp #GUI_DK_UP
+        beq _out
+        lda gui_cv_mx                   ; kept inside the canvas
+        ldx gui_cv_mx+1
+        ldy gui_cv_w
+        jsr cv_clamp
+        sta cv_mx
+        lda gui_cv_my
+        ldx gui_cv_my+1
+        ldy gui_cv_h
+        jsr cv_clamp
+        sta cv_my
+        lda cv_mx                       ; "Canvas: X, Y" in the status line
+        ldx #0
+        jsr cv_dec
+        lda #','
+        sta s_canvas_n,x
+        lda #' '
+        sta s_canvas_n+1,x
+        inx
+        inx
+        lda cv_my
+        jsr cv_dec
+        lda #0
+        sta s_canvas_n,x
+        lda #DW
+        sta gp_win
+        lda #G_STATUS
+        sta gp_gid
+        lda #<s_canvas
+        sta gp_text
+        lda #>s_canvas
+        sta gp_text+1
+        jsr gui_set_text
+        lda #DW                         ; and the canvas drawn again
+        ldx #G_CANVAS
+        jsr gui_gad_redraw
+_out:   clc
+        rts
+
+; A/X = a signed word, Y = the size (1-255) -> A = 0 .. Y-1
+cv_clamp:
+        cpx #0
+        bmi _lo
+        bne _hi
+        sty cv_t
+        cmp cv_t
+        bcc _ok
+_hi:    dey
+        tya
+_ok:    rts
+_lo:    lda #0
+        rts
+
+; A in decimal (no leading zeros) at s_canvas_n + X; X moves on
+cv_dec:
+        ldy #0                          ; Y: a digit has been written
+        sta cv_t
+        lda #100
+        jsr _dig
+        lda #10
+        jsr _dig
+        lda cv_t
+        ora #'0'
+        sta s_canvas_n,x
+        inx
+        rts
+_dig:   sta cv_t2
+        lda #'0'
+        sta cv_t3
+-       lda cv_t
+        cmp cv_t2
+        bcc +
+        sbc cv_t2
+        sta cv_t
+        inc cv_t3
+        bra -
++       lda cv_t3
+        cpy #0
+        bne +
+        cmp #'0'
+        beq _skip
++       sta s_canvas_n,x
+        inx
+        ldy #1
+_skip:  rts
+
+cv_mx:          .byte 94                ; the marker, from the canvas's top left
+cv_my:          .byte 22
+cv_px:          .word 0
+cv_py:          .word 0
+cv_t:           .byte 0
+cv_t2:          .byte 0
+cv_t3:          .byte 0
+s_canvas:       .text "Canvas: "
+s_canvas_n:     .fill 10
+
 s_title:        .null "lib/gui demo"
 s_name:         .null "Your name:"
 s_hello:        .null "Hello"
-s_hint:         .null "Type a name, then Hello. Click a fruit. Drag the title."
+s_hint:         .null "Type a name, press Hello. Click a fruit or the canvas."
 s_hello_to:     .null "Hello, "
 s_picked:       .text "You picked row "
 s_picked_n:     .null "0"

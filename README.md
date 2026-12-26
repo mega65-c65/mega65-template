@@ -55,6 +55,10 @@ Built on the template's library (`src/lib/`, see its README): list the modules u
   program takes over the machine and DMAs data in as needed.
 * ...
 
+**Starting a new game or app:** `docs/CHOOSING_MODULES.md` says which library modules and which
+example program to start from for each kind of program (arcade, platformer, board game, text,
+editor...).
+
 Note: this is a 45GS02 target. `STZ` stores the Z register, not zero; use `LDA #0 / STA`. See
 `docs/MEGA65_NOTES.md` for MEGA65 programming notes, and `.claude/CLAUDE.md` for the short
 list of gotchas.

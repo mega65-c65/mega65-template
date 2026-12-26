@@ -353,7 +353,8 @@ Then install your own `$FFFE` IRQ.
 ## Making a game
 
 1. **Pin down the design first.**
-2. **Pick the screen technique:**
+2. **Pick the screen technique** (`docs/CHOOSING_MODULES.md` has the full guide: modules and
+   the example to start from for each kind of program):
    - `video_fcm` + `blit`: unlimited software sprites, any count.
    - `hwsprite`: few objects, like mouse pointers.
    - `text`: text-mode games and tools.

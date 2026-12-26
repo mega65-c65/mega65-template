@@ -184,7 +184,8 @@ left corner).
   with `gui_cv_mx` / `gui_cv_my` = the pointer from its top left (signed words); it returns
   as `gui_update` does (carry set = an event in `ge_*`). Change the picture with
   `gui_gad_redraw` (drawn once, at the next `gui_update`). One pair of routines serves every
-  canvas: tell them apart by `gui_cv_gid`. jumpmaker65's sound-effect editor (`src/mk_sfx.asm`)
+  canvas: tell them apart by `gui_cv_gid`. `private/examples/guidemo.asm` has a small one (a
+  marker that follows clicks); jumpmaker65's sound-effect editor (`src/mk_sfx.asm`)
   drags an envelope's corners this way.
 - **The desktop as the program's:** `gui_desk_hook` draws it (instead of the plain colour);
   with `gui_desk_input` set, presses on it go to that routine instead of selecting icons
