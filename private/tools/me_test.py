@@ -12,11 +12,15 @@ PowerShell the output can be lost.
 Script commands: see the mega65-emu README ("--script"). The useful ones: `run N`,
 `run until COND max N`, `run to ADDR max N`, `joy 2 fire N` (also up/down/left/right),
 `poke label v`, `peek label N`, `expect COND`, `screenshot "f.png"`, `mon r`, `mon m ADDR`.
-In conditions `@label` is a byte and `@@label` a word. Booting a D81 takes about 900 frames.
+In conditions `@label` is a byte and `@@label` a word; `@label+1` is (@label) + 1, not the
+byte after it: give a byte you test its own label. Booting a D81 takes about 900 frames.
+`{OTHER:label}` anywhere in the script becomes that label's address ($hex) from
+target/OTHER.lbl: for a second program the first one starts (jumpmaker65's test play).
 (From jumpmaker65, whose private/tests/*.txt are worked examples.)
 """
 import glob
 import os
+import re
 import subprocess
 import sys
 
@@ -50,6 +54,16 @@ def main():
     d81 = os.path.join(TARGET, name + '.d81').replace('\\', '/')
     with open(src) as f:
         body = f.read()
+
+    def other(m):
+        path = os.path.join(TARGET, m.group(1) + '.lbl')
+        with open(path) as f:
+            for line in f:
+                lm = re.match(r'(\w+)\s*=\s*\$([0-9a-fA-F]+)', line)
+                if lm and lm.group(1) == m.group(2):
+                    return '$' + lm.group(2)
+        sys.exit('%s: no label %s' % (path, m.group(2)))
+    body = re.sub(r'\{(\w+):(\w+)\}', other, body)
     out = os.path.join(TEMP, 'me_' + os.path.basename(src))
     with open(out, 'w') as f:
         f.write('labels "%s"\nd81 "%s" 8\n%s' % (lbl, d81, body))

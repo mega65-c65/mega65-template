@@ -93,6 +93,7 @@ HTRAP00                 = $D640
 HYPPO_SETNAME           = $2E
 HYPPO_D81ATTACH0        = $40
 
+KERNAL_SETMSG           = $FF90
 KERNAL_SETBNK           = $FF6B
 KERNAL_SETLFS           = $FFBA
 KERNAL_SETNAM           = $FFBD

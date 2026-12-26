@@ -10,6 +10,7 @@
 ;                  bank, kf_start / kf_end (end is exclusive) = 16-bit addresses.
 ;                  The file is replaced if it exists ("@0:" prefix). Carry set = error.
 ;   kfile_load     same name args; kf_bank / kf_start = where the body goes.
+;   kf_device      the drive both use (default KF_DEVICE, 8)
 ;                  Carry set = error; kf_end = address after the last byte.
 ;
 ; Rules: the data must be in bank 1+ (e.g. $12000) or below $2000 - the boot MAP
@@ -28,6 +29,7 @@ KF_DEVICE       = 8
         .endweak
 
 kf_bank:        .byte 1
+kf_device:      .byte KF_DEVICE         ; the drive (8, 9 ...)
 kf_start:       .word 0
 kf_end:         .word 0
 
@@ -90,6 +92,8 @@ l_kf_go:
         sta l_kf_t_end
         lda kf_end+1
         sta l_kf_t_end+1
+        lda kf_device
+        sta l_kf_t_dev
         lda l_kf_boot01
         sta l_kf_t_b01
         lda l_kf_bootd030
@@ -140,7 +144,7 @@ l_kf_src:
         ldx #0
         jsr KERNAL_SETBNK
         lda #0
-        ldx #KF_DEVICE
+        ldx l_kf_t_dev
         ldy #0
         jsr KERNAL_SETLFS
         lda l_kf_t_len
@@ -199,6 +203,7 @@ l_kf_t_g01:     .byte 0
 l_kf_t_gd030:   .byte 0
 l_kf_t_girq:    .byte 0
 l_kf_t_len:     .byte 0
+l_kf_t_dev:     .byte 8
 l_kf_t_name:    .fill 24
         .endlogical
 l_kf_size = * - l_kf_src

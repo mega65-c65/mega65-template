@@ -47,6 +47,7 @@ file with a marker per page, then search for register names such as `MIXREGSEL`,
 | `$00002-$015FF` | KERNAL / BASIC (book). After the takeover `$0200-$15FF` (5 KB) can be the program's if every KERNAL call swaps it: copy the KERNAL's `$0200-$15FF` to attic once after the takeover, then around each call DMA the program's out and the KERNAL's in, and back after; put the KERNAL's back before returning to BASIC. `lib/files/kstream.asm` does it (`KS_LOWSAVE`, `kst_low_take`). Tested in Xemu: disk jobs and the return to READY with junk written over `$0300-$031F` (the KERNAL's vectors). |
 | `$01600-$01EFF` | **Always free** for programs. A good base page (`$1600`) and buffers. |
 | `$00600-$007FF` | **Not free**: the C65 keeps sprite shapes there. |
+| `$0E000-$0FFF9` | RAM under the KERNAL ROM. After the takeover (`$01` = `$35`) it is the program's, apart from the vectors at `$FFFA`: a good place for uninitialised buffers. jumpmaker65's editor keeps lib/gui's 7.9 KB of buffers there (`* = $e000` / `.dsection bss`: never loaded, cleared with `dma_fill` after the takeover). A KERNAL load can't put anything there (the boot MAP shows the ROM). kfile calls left them intact in mega65-emu; not tested on hardware. |
 | `$0FF00-$0FFFF` | KERNAL (book) |
 | `$10000-$11FFF` | **Reserved**: C65 DOS variables and buffers. Disk I/O overwrites it. Never load here. |
 | `$12000-$1F6FF` | BASIC arrays and strings: free once BASIC isn't used. Bank-1 data usually starts at `$12000`. |
@@ -164,6 +165,7 @@ Needs a trampoline that rebuilds the boot environment for one call and then puts
 - Keep interrupts off between KERNAL calls at boot if the trampoline ends with no MAP. The KERNAL's raster IRQ stays armed, and with no MAP its vector comes from RAM, so the IRQ lands on zeros and loops through BRK. It only struck when a bigger file made the copying loop long enough, so it looked like a timing fluke. [Xemu]
 - Don't clear base page `$90-$FF` at boot if the KERNAL is called later. Clearing it sends the DOS through a zero pointer, into BRKs at address 0. Clear only your own variables. [Xemu]
 - `lib/files/kstream.asm` does block-at-a-time SEQ/PRG I/O and directories this way.
+- **Starting another program after the takeover** (`lib/files/chain.asm`): the same trampoline idea, but it doesn't come back. It restores the boot MAP, `$01`, `$D030` and the KERNAL's IRQ, turns the sprites off (a mouse pointer would otherwise stay up over the next program), KERNAL-loads the PRG to `$2001` with secondary address 0 and jumps to `$2012` with the stack reset, as RUN would. The new program boots as if RUN had started it: it can KERNAL-load its files, then take over. jumpmaker65's editor and game chain to each other this way (test play), leaving each other a message at `$1D80`. Tested in mega65-emu, drives 8 and 9; not yet on hardware.
 
 ### IRQ vectors with the KERNAL running
 
@@ -321,7 +323,9 @@ The multiplier's output is live: `MULTOUT` changes as soon as an input does. To 
 - `range()`, `.for x in list`, `sin()` work; list comprehensions don't.
 - `.weak` / `.endweak` gives overridable defaults. `.logical` assembles code at one run address while placing it elsewhere in the image (overlay segments).
 - `-D NAME=value` sets build-time constants (test builds). A separate PRG can import another build's symbols by `.include`-ing its label file.
-- To see by how much something overflows, temporarily turn the `.cerror` guard into `.warn format("...$%04x", *)`.
+- To see by how much something overflows, temporarily turn the `.cerror` guard into `.warn format("...$%04x", *)`, or give `.cerror` the amount as a second argument: `.cerror * > OVL_END, "too big by ", * - OVL_END`.
+- **A guard like `.cerror * > $fff0` never fires when the program counter wraps past `$FFFF`** (64tass only warns "processor program counter crossed bank"): jumpmaker65's buffers at `$E000` grew past `$FFFF` to `$01EA` and the check passed. Also test `* < START`.
+- A label from inside a `.logical` block used in arithmetic with a big number keeps its address type and wraps to 16 bits (64tass warns "memory location address overflow"): `OVL_ATTIC + (label - OVL_BASE)` came out as `$101F`. Multiply by 1 to make it a plain number: `(label - OVL_BASE) * 1`.
 - The CPU name `45gs02` is case-sensitive. Source typed on the MEGA65 may come out upper-case, so pass `--m45gs02` instead of `.cpu`.
 
 ---

@@ -175,6 +175,17 @@ left corner).
     a pixel at a time, so the grid can be anywhere; clipped to the screen.
   - A click on a cell gives `GE_SELECT` with `ge_val` = row * cols + col.
   - `gui_resource_packed` fills a slot from PackBits (ByteRun1) bytes instead.
+- **Canvases** (`GK_CANVAS`): a rectangle the program draws and handles itself (graphs,
+  pixel editors, maps). `gui_canvas_draw` (a word) is called to draw one, with `gui_cv_win` /
+  `gui_cv_gid` (its ids) and `gui_cv_x` / `gui_cv_y` / `gui_cv_w` / `gui_cv_h` (its rectangle
+  on screen) set and draw640 clipped to it; with 0 it's filled with the paper colour.
+  `gui_canvas_input` (a word) is jumped to for a press on it (A = `GUI_DK_DOWN`), the moves
+  while the button is held (`GUI_DK_MOVE`, also outside it) and the release (`GUI_DK_UP`),
+  with `gui_cv_mx` / `gui_cv_my` = the pointer from its top left (signed words); it returns
+  as `gui_update` does (carry set = an event in `ge_*`). Change the picture with
+  `gui_gad_redraw` (drawn once, at the next `gui_update`). One pair of routines serves every
+  canvas: tell them apart by `gui_cv_gid`. jumpmaker65's sound-effect editor (`src/mk_sfx.asm`)
+  drags an envelope's corners this way.
 - **The desktop as the program's:** `gui_desk_hook` draws it (instead of the plain colour);
   with `gui_desk_input` set, presses on it go to that routine instead of selecting icons
   (A = `GUI_DK_DOWN`, `_MOVE` while held, `_UP`, `_RIGHT` for a right click; `ev_x` /

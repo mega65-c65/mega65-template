@@ -65,7 +65,9 @@
 ;
 ; Limits and what's ignored:
 ;   - width 1..IFF_MAX_W (default 320, .weak; at most 2032), any height, 1-8 planes.
-;     Bigger: IFF_ERR_UNSUP. Bank 0 buffers: about 2.2 x IFF_MAX_W + 800 bytes.
+;     Bigger: IFF_ERR_UNSUP. Bank 0 buffers: about 2.2 x IFF_MAX_W + 800 bytes, in
+;     .section bss, or from IFF_BUF on if the project sets it (IFF_BUF_SIZE bytes: an
+;     overlay can keep them in its own window, after its code, in a .virtual).
 ;   - compression 0 or 1 (ByteRun1); others IFF_ERR_UNSUP. Masking 1 (a mask plane)
 ;     is read and dropped; masking 2/3 and transparentColor are ignored.
 ;   - Chunks other than BMHD, CMAP and BODY (CAMG, CRNG, DPPS, GRAB, ANNO, ...) are
@@ -83,6 +85,7 @@
         .weak
 IFF_MAX_W       = 320                   ; widest picture (pixels)
 IFF_KSTREAM     = 1                     ; bytes through lib/files/kstream.asm
+IFF_BUF         = 0                     ; 0: the buffers in .section bss; else their address
         .endweak
         .cerror IFF_MAX_W > 2032, "IFF_MAX_W is at most 2032"
 
@@ -128,11 +131,18 @@ iff_count:      .dword 0
 iff_dry:        .byte 0
 iff_rl_ptr:     .word 0
 
+IFF_BUF_SIZE    = 768 + L_IFF_PADW + L_IFF_RBMAX * 9
+        .if IFF_BUF
+iff_pal         = IFF_BUF               ; (the same three, at IFF_BUF)
+iff_row         = IFF_BUF + 768
+iff_planebuf    = IFF_BUF + 768 + L_IFF_PADW
+        .else
         .section bss
 iff_pal:        .fill 768               ; red[256], green[256], blue[256]
 iff_row:        .fill L_IFF_PADW        ; one row of chunky pixels
 iff_planebuf:   .fill L_IFF_RBMAX * 9   ; one row of planes (+ a mask plane)
         .send bss
+        .endif
 
 ;---------------------------------------------------------------------------------------
 ; loading

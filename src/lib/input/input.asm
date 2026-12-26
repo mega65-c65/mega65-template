@@ -8,8 +8,10 @@
 ; The sources are also kept apart, for two-player games: joy_port1, joy_port2, joy_keys
 ; (held, same bits; dbg_joy goes into joy_keys).
 ;
-; On the C64-compatible matrix the MEGA65's cursor-left/up keys arrive as
-; SHIFT + cursor-right/down, so shift decides the direction.
+; On the C64-compatible matrix the MEGA65's cursor-left/up keys arrive as right SHIFT +
+; cursor-right/down. $D60F bits 0/1 say whether those two keys are down: then they count as
+; left/up, and the shift they bring doesn't turn the other cursor key round (holding up to
+; jump made a held right go left). Without them, SHIFT + right/down is left/up, as on a C64.
 ;
 ; A joystick in port 1 shares the keyboard's row lines ($DC01): while it is pushed, every
 ; column scan sees its bits as pressed keys. The rows it holds are masked out of the
@@ -91,24 +93,47 @@ read_input:
         and #$80
         ora tmp2
         sta tmp2                        ; nonzero = a shift key is down
-        lda tmp1
-        and #$04                        ; CRSR right/left
+        lda $D60F                       ; bit 0: the cursor-left key is down, bit 1: cursor-up
+        and #$03
+        sta l_in_dir
         beq +
+        lda #0                          ; then the shift is theirs, not a shift key's
+        sta tmp2
+        lda l_in_dir
+        and #$01
+        beq +
+        lda #JOY_LEFT
+        tsb tmp0
++       lda l_in_dir
+        and #$02
+        beq +
+        lda #JOY_UP
+        tsb tmp0
++       lda tmp1
+        and #$04                        ; CRSR right (or the left key)
+        beq l_in_nr
+        lda l_in_dir
+        and #$01
+        bne l_in_nr                     ; the left key's (counted above)
         lda tmp2
         beq l_right
-        lda #JOY_LEFT
+        lda #JOY_LEFT                   ; SHIFT + right, as on a C64
         bra l_or1
 l_right: lda #JOY_RIGHT
 l_or1:   tsb tmp0
-+       lda tmp1
-        and #$80                        ; CRSR down/up
-        beq +
+l_in_nr: lda tmp1
+        and #$80                        ; CRSR down (or the up key)
+        beq l_in_nd
+        lda l_in_dir
+        and #$02
+        bne l_in_nd                     ; the up key's (counted above)
         lda tmp2
         beq l_down
-        lda #JOY_UP
+        lda #JOY_UP                     ; SHIFT + down, as on a C64
         bra l_or2
 l_down:  lda #JOY_DOWN
 l_or2:   tsb tmp0
+l_in_nd:
 +       lda tmp1
         and #$02                        ; RETURN
         beq +
@@ -179,6 +204,7 @@ l_scan:
         rts
 
 joy_key_mask:   .byte $ff
+l_in_dir:       .byte 0                 ; $D60F bits 0-1: the cursor-left / up keys down
 joy_port1:      .byte 0
 joy_port2:      .byte 0
 joy_keys:       .byte 0

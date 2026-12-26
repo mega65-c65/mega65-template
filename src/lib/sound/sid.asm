@@ -2,7 +2,8 @@
 ; lib/sound/sid.asm - simple SID sound effects (from mega-dust). One voice per effect class;
 ; each effect is a waveform, start pitch, per-frame pitch slide, length and envelope.
 ;
-;   sid_init       SID 1 silent, full volume
+;   sid_init       SID 1 silent, full volume (and SID_MIRROR, and MUS_SID / MUS_MIRROR when
+;                  the music has a SID of its own)
 ;   sfx_play       A = effect number (index into the sfx_* tables). With SFX_PRIO = 1 an
 ;                  effect doesn't cut off a playing one of higher sfx_prio on its voice
 ;                  (carry set: not played), so a 1-up jingle isn't lost under a jump
@@ -90,6 +91,21 @@ sid_init:
         sta SID1+$18
         .if SID_MIRROR
         sta SID_MIRROR+$18
+        .endif
+        .if MUS_SID != SID1 && MUS_SID != SID_MIRROR
+        ldx #$18                        ; the music's own SID(s) too
+        lda #0
+-       sta MUS_SID,x
+        .if MUS_MIRROR
+        sta MUS_MIRROR,x
+        .endif
+        dex
+        bpl -
+        lda #$0f
+        sta MUS_SID+$18
+        .if MUS_MIRROR
+        sta MUS_MIRROR+$18
+        .endif
         .endif
         rts
 

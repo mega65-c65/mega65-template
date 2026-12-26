@@ -12,6 +12,13 @@
 ;   gui_desk_input  (word) a routine for presses on the desktop instead of its icons (the
 ;                   icons aren't drawn then): jumped to with A = GUI_DK_*, ev_x / ev_y;
 ;                   it returns as gui_update does (carry set = an event in ge_*)
+;   gui_canvas_draw / gui_canvas_input  (words) the program's routines for GK_CANVAS
+;                   gadgets: draw is called with gui_cv_win / gui_cv_gid (ids), gui_cv_x /
+;                   gui_cv_y / gui_cv_w / gui_cv_h (its rectangle on screen, words) set and
+;                   draw640 clipped to it; input is jumped to with A = GUI_DK_DOWN (a press
+;                   on it), GUI_DK_MOVE (moves while held, also outside it), GUI_DK_UP, and
+;                   gui_cv_mx / gui_cv_my = the pointer from its top left (signed words); it
+;                   returns as gui_update does. gui_gad_redraw draws it again
 ;   gui_hide_all    every open window hidden (not drawn or clicked) until gui_show_all;
 ;                   windows opened in between show as usual
 ;   gui_win_rects / gui_covered   the shown windows' rectangles, once; then for a point
@@ -220,6 +227,7 @@ GK_GROUP        = 11
 GK_DROP         = 12                    ; drop-down list (combo box)
 GK_EDIT         = 13                    ; editable text area
 GK_GRID         = 14                    ; a board of picture tiles (grid.asm)
+GK_CANVAS       = 15                    ; drawn and handled by the program (gui_canvas_*)
 
 GWF_CLOSE       = 1                     ; window flags
 GWF_MODAL       = 2
@@ -402,6 +410,17 @@ l_hz:           .fill GUI_MAXWIN        ; gw_z as gui_hide_all found it
 l_hn:           .byte 0
 gui_desk_input: .word 0                 ; presses on the desktop go here instead (0: icons)
 l_dk_held:      .byte 0                 ; a press on it is held
+gui_canvas_draw: .word 0                ; GK_CANVAS: the program's drawing routine (0: blank)
+gui_canvas_input: .word 0               ; ... and its presses (0: ignored)
+gui_cv_win:     .byte 0                 ; the canvas being drawn / pressed: window id,
+gui_cv_gid:     .byte 0                 ; gadget id,
+gui_cv_x:       .word 0                 ; its rectangle on screen,
+gui_cv_y:       .word 0
+gui_cv_w:       .word 0
+gui_cv_h:       .word 0
+gui_cv_mx:      .word 0                 ; the pointer from its top left (input)
+gui_cv_my:      .word 0
+l_cv_held:      .byte $ff               ; a press held on canvas slot (or $ff)
 gw_sxl:         .fill GUI_MAXWIN
 gw_sxh:         .fill GUI_MAXWIN
 gw_sy:          .fill GUI_MAXWIN
@@ -482,7 +501,8 @@ l_md_hov:       .byte $ff               ; the lit row
 l_md_r:         .byte 0
 md_n:           .byte 0
 md_item:        .fill GUI_MAXDROP       ; entry, or $80 + window slot
-md_w:           .byte 0
+md_w:           .word 0                 ; (16 bits: a window's title can be 300+ pixels)
+l_md_wh:        .byte 0
 md_x0:          .word 0
 md_x1:          .word 0
 md_y1:          .word 0
@@ -623,6 +643,7 @@ l_gui_init2:
         lda #$ff
         sta l_gu_press
         sta l_gu_drag
+        sta l_cv_held
         jsr hws_init
         ldx #GUI_PTR_SPR
         lda #<l_gui_arrow_o
@@ -3348,6 +3369,9 @@ l_gui_draw_gad0:
 +       cmp #GK_GRID
         bne +
         jmp l_gd_grid
++       cmp #GK_CANVAS
+        bne +
+        jmp l_gd_canvas
 +       cmp #GK_GROUP
         bne +
         jmp l_gd_group
@@ -3362,6 +3386,98 @@ l_gui_draw_gad0:
 _chk:   jmp l_gd_check
 _tb:    jmp l_gd_textbox
 _box:   jmp l_gd_rows
+
+; a canvas: the program draws it (gui_canvas_draw), clipped to its rectangle
+l_gd_canvas:
+        jsr l_cv_set
+        ldx #7                          ; clip to it (gr_* is in d6_x .. d6_y1's order)
+-       lda gr_x0,x
+        sta l_cv_r,x
+        dex
+        bpl -
+        lda l_cv_r
+        sta d6_cx0
+        lda l_cv_r+1
+        sta d6_cx0+1
+        lda l_cv_r+2
+        sta d6_cy0
+        lda l_cv_r+3
+        sta d6_cy0+1
+        lda l_cv_r+4
+        sta d6_cx1
+        lda l_cv_r+5
+        sta d6_cx1+1
+        lda l_cv_r+6
+        sta d6_cy1
+        lda l_cv_r+7
+        sta d6_cy1+1
+        lda gui_canvas_draw+1
+        bne +
+        lda gs+GS_PAPER
+        jsr l_gd_fill
+        bra ++
++       jsr l_cv_draw
++       jmp d6_clip_all
+l_cv_draw:
+        jmp (gui_canvas_draw)
+l_cv_r:         .fill 8
+
+; gadget slot X, its rectangle in gr_*: the gui_cv_* ids and rectangle
+l_cv_set:
+        lda gg_id,x
+        sta gui_cv_gid
+        ldy gg_win,x
+        lda gw_id,y
+        sta gui_cv_win
+        lda gr_x0
+        sta gui_cv_x
+        lda gr_x0+1
+        sta gui_cv_x+1
+        lda gr_y0
+        sta gui_cv_y
+        lda gr_y0+1
+        sta gui_cv_y+1
+        lda gg_wl,x
+        sta gui_cv_w
+        lda gg_wh,x
+        sta gui_cv_w+1
+        lda gg_h,x
+        sta gui_cv_h
+        lda gg_hh,x
+        sta gui_cv_h+1
+        rts
+
+; A = GUI_DK_*, X = the canvas pressed: gui_cv_* are that canvas's again (a canvas drawn
+; since, a preview redrawn each frame say, has changed them), then l_cv_in
+l_cv_again:
+        pha
+        jsr l_gg_rect
+        jsr l_cv_set
+        pla
+;       (falls through)
+; A = GUI_DK_*: the pointer relative to the canvas, then the program's input routine
+l_cv_in:
+        pha
+        sec
+        lda ev_x
+        sbc gui_cv_x
+        sta gui_cv_mx
+        lda ev_x+1
+        sbc gui_cv_x+1
+        sta gui_cv_mx+1
+        sec
+        lda ev_y
+        sbc gui_cv_y
+        sta gui_cv_my
+        lda ev_y+1
+        sbc gui_cv_y+1
+        sta gui_cv_my+1
+        pla
+        ldx gui_canvas_input+1
+        beq +
+        jmp (gui_canvas_input)
++       clc
+        rts
 
 ; a progress bar: sunken, white, navy from the left for gg_val percent (0-100)
 l_gd_progress:
@@ -3932,7 +4048,23 @@ _noes:  lda l_cm_gs                     ; Cut / Copy / Paste open: it has the in
         cmp #$ff
         beq +
         jmp l_mn_update
-+       lda l_dk_held                   ; a press held on the desktop's input hook: its
++       lda l_cv_held                   ; a press held on a canvas: its moves and its
+        cmp #$ff                        ; release go to the program too
+        beq _nocv
+        lda ev_type
+        cmp #EV_MOVE
+        bne +
+        ldx l_cv_held
+        lda #GUI_DK_MOVE
+        jmp l_cv_again
++       cmp #EV_UP
+        bne _nocv
+        ldx l_cv_held
+        lda #$ff
+        sta l_cv_held
+        lda #GUI_DK_UP
+        jmp l_cv_again
+_nocv:  lda l_dk_held                   ; a press held on the desktop's input hook: its
         beq _nodk                       ; moves and its release go there too
         lda ev_type
         cmp #EV_MOVE
@@ -4195,6 +4327,13 @@ _client:
         bne +
         jsr l_gg_rect
         jmp l_gu_grid
++       cmp #GK_CANVAS
+        bne +
+        stx l_cv_held
+        jsr l_gg_rect
+        jsr l_cv_set
+        lda #GUI_DK_DOWN
+        jmp l_cv_in
 +       cmp #GK_TEXT
         beq _text
         cmp #GK_PASSWORD
@@ -7045,6 +7184,8 @@ l_md_open:
         sta md_n
         lda #80                         ; the widest label (in pixels), at least 80
         sta md_w
+        lda #0
+        sta md_w+1
         ldy l_mn_open
         lda mt_idx,y
         cmp #$ff
@@ -7085,12 +7226,14 @@ _size:  lda md_n                        ; nothing in it (Window with no windows 
         lda md_w
         adc #24
         sta md_w
-        clc
+        bcc +
+        inc md_w+1
++       clc
         lda md_x0
         adc md_w
         sta md_x1
         lda md_x0+1
-        adc #0
+        adc md_w+1
         sta md_x1+1
         lda md_x1+1                     ; past 639: move it left
         cmp #>640
@@ -7105,7 +7248,7 @@ _size:  lda md_n                        ; nothing in it (Window with no windows 
         sta md_x0
         lda #>639
         sta md_x1+1
-        sbc #0
+        sbc md_w+1
         sta md_x0+1
 +       lda md_n                        ; height: 10 a row + 4
         asl
@@ -7129,17 +7272,29 @@ l_md_item:
         jsr l_md_label
         jsr l_gd_strlen
         plx
+        sta l_md_wh                     ; width = length * 8, 16 bits
         asl
         asl
         asl
-        bcs _wide
-        cmp md_w
+        pha
+        lda l_md_wh
+        lsr
+        lsr
+        lsr
+        lsr
+        lsr
+        sta l_md_wh
+        pla
+        cmp md_w                        ; wider than md_w: it's the new width
+        pha
+        lda l_md_wh
+        sbc md_w+1
+        pla
         bcc _out
         sta md_w
+        lda l_md_wh
+        sta md_w+1
 _out:   rts
-_wide:  lda #255
-        sta md_w
-        rts
 ; txt_ptr = the label of drop-down item A
 l_md_label:
         ora #0                          ; (the flags from A, whatever the caller did last)

@@ -40,7 +40,8 @@ first commit, so `private/`, `target/` and generated files stay out of the proje
   - boot loader (chip RAM, attic, HYPPO D81 mount);
   - code overlays swapped in from attic, with calls between them (`overlay`; `OVERLAYS=` in
     `build.bat`), for programs bigger than chip RAM;
-  - file save/load after the takeover (`kfile`: high scores, save games);
+  - file save/load after the takeover (`kfile`: high scores, save games, any drive), and
+    starting another program from the disk after it (`chain`: an editor running its game);
   - SD card folders and files through HYPPO (`sdfile`: list, walk a path, load to chip RAM
     or attic), and writing new files to the card (`sdwrite`: raw FAT32 sector writes, as
     HYPPO can't);
