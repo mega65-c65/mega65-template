@@ -30,7 +30,7 @@ from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
-from reportlab.platypus import (Image, KeepTogether, ListFlowable, ListItem, PageBreak, Paragraph,
+from reportlab.platypus import (CondPageBreak, Image, KeepTogether, ListFlowable, ListItem, PageBreak, Paragraph,
                                 SimpleDocTemplate, Spacer, Table, TableStyle)
 from reportlab.platypus.tableofcontents import TableOfContents
 
@@ -175,6 +175,17 @@ def parse(lines, title, width):
             continue
         if line.startswith('## '):
             flush()
+            # not alone at the foot of a page: room for what follows (a picture, or some lines)
+            nxt = next((l for l in lines[i + 1:] if l.strip()), '')
+            need = 95
+            if nxt.startswith('[SCREENSHOT'):
+                need = width * 0.85 * PLACEHOLDER_ASPECT + 60
+            elif nxt.startswith('|'):       # a short table: all of it
+                k = n = lines.index(nxt, i)
+                while n < len(lines) and lines[n].startswith('|'):
+                    n += 1
+                need = 45 + 22 * min(n - k, 12)
+            story.append(CondPageBreak(need))
             story.append(Paragraph(inline(line[3:]), ST['h2']))
             i += 1
             continue
@@ -192,7 +203,8 @@ def parse(lines, title, width):
                 if not all(re.fullmatch(r':?-+:?', c) for c in cells):
                     rows.append(cells)
                 i += 1
-            story += [table(rows, width), Spacer(1, 8)]
+            t = table(rows, width)          # a short table stays whole; a long one may split
+            story += [KeepTogether([t]) if len(rows) <= 11 else t, Spacer(1, 8)]
             continue
         m = re.match(r'(- |\d+\. )', line)
         if m:

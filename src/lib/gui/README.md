@@ -2,7 +2,7 @@
 
 `gui.asm` is a self-contained windowing toolkit for lib/video/fcm640's 640-wide screens: 640x200 or
 640x400, in 256 colours or 16 (see "Screens" below). It has overlapping windows with title bars, close boxes, dragging and a front-to-back order, plus buttons,
-labels, text boxes, password boxes, list boxes and text views, keyboard focus, and a two-sprite
+labels, text boxes, password boxes, list boxes, text views and tab strips, keyboard focus, and a two-sprite
 mouse pointer. It was written for MegaNet (a graphical BBS client), but nothing in it depends
 on MegaNet: the template (`src/lib/gui/`) has the same files, and
 `private/examples/guidemo.asm` there is a small program using it.
@@ -118,7 +118,7 @@ left corner).
   - Click a title for its drop-down. The row under the pointer is lit, and clicking it gives
     `GE_MENU` with `ge_val` = the id. Cursor up/down and RETURN also work; ESC or a click
     elsewhere closes it.
-  - With `GUI_WINMENU` = 1 there's also a built-in **Window** menu at the end, listing the open
+  - With `GUI_WINMENU` = 1 (the default; a project can set 0) there's also a built-in **Window** menu at the end, listing the open
     windows front first. Picking one brings it to the front; the program never sees that pick.
   - Titles go across in the order they were added, then Window. Set `gui_menu_late` to an id
     and the titles with ids from it to it + 15 go right of Window instead (0, the default:
@@ -187,6 +187,24 @@ left corner).
   canvas: tell them apart by `gui_cv_gid`. `private/examples/guidemo.asm` has a small one (a
   marker that follows clicks); jumpmaker65's sound-effect editor (`src/mk_sfx.asm`)
   drags an envelope's corners this way.
+- **Tab strips** (`GK_TABS`, in `tabs.asm`; define `GUI_TABS` = 1 before including `gui.asm`):
+  Windows 95 tabs for a window with several pages.
+  - The gadget's text is the labels with `|` between them: `"General|Colours|Sound"`, at most
+    `GUI_TEXTMAX` - 1 (63) characters in all. A tab is its label + `GUI_TAB_PAD` (14) pixels wide.
+  - Its height: `GUI_TAB_H` + 1 (13) for only the strip (the tabs and the line under them), or
+    more to have the page's raised frame drawn too, down to the gadget's bottom. The page starts
+    on row `GUI_TAB_H` + 2. Add the tabs before the page's gadgets, which go on top.
+  - A press on a tab brings it to the front, and gives `GE_SELECT` with `ge_val` = the tab (0 the
+    first; the one already in front too). The program then changes the page: usually it opens
+    the window again with that page's gadgets. `gui_set_value` picks one without an event.
+  - Tabs that don't all fit get two arrow buttons at the right, grey when there's no more that
+    way; a press scrolls by a tab. The tab in front is scrolled into view when it's set or
+    clicked. When they all fit, the strip draws nothing right of the last tab, so another
+    gadget (an action button, 12 rows high) can sit there.
+  - With `GGF_DISABLED` every tab but the one in front is greyed and clicks do nothing.
+  - `gui_set_text` changes the labels (everything is redrawn, once).
+  - `private/examples/tabsdemo.asm` has both sorts; jumpmaker65's editor uses one to go between
+    its screens (`src/maker.asm`, `mk_frame`).
 - **The desktop as the program's:** `gui_desk_hook` draws it (instead of the plain colour);
   with `gui_desk_input` set, presses on it go to that routine instead of selecting icons
   (A = `GUI_DK_DOWN`, `_MOVE` while held, `_UP`, `_RIGHT` for a right click; `ev_x` /
@@ -220,8 +238,8 @@ left corner).
   the slot.
 - **Scroll bars:** every list and text view has a Windows 95 scroll bar on its right, 11 pixels
   wide.
-  - The arrows scroll a row and the track a page. The thumb shows how much is visible
-    (dragging it isn't done yet), and the arrows are grey when everything fits.
+  - The arrows scroll a row, the track a page, and the thumb can be dragged. The thumb
+    shows how much is visible, and the arrows are grey when everything fits.
   - A text view that's scrolled to the bottom stays there as lines arrive. One filled before
     its window is shown opens at the top.
 - **Dragging windows:** press on a title bar and move. Four yellow corner brackets, hardware
@@ -312,6 +330,7 @@ is swapped in for the call; its variables survive):
 | Setting | File | What |
 |---|---|---|
 | `GUI_GRID_FAR = 1`, `GUI_GRID_OVL` | `grid_draw.asm` | drawing the grid gadget |
+| `GUI_TABS_FAR = 1`, `GUI_TABS_OVL` (with `GUI_TABS = 1`) | `tabs.asm` | the tab strip gadget (about 1.2 KB) |
 | `GUI_SHAPES_OUT = 1` | `shapes.asm` | the pointer's 64-byte-aligned sprites: the project includes them where their padding is fixed (straight after its entry point), not at the end of gui.asm, where it moves with every code change |
 | `GUI_VIEW_CLICK = 1` (`GUI_VIEW_FAR = 1`, `GUI_VIEW_OVL`) | `view_click.asm` | clickable links in text views: a click on a line with a link mark (character 3) sends `GE_SELECT` with value line * 128 + character cell; the program (MegaNet: the server) works out the link |
 
@@ -358,7 +377,7 @@ ends, `ap_step` stops injecting and the real mouse works again.
 ## Not yet
 
 These are listed in the project's `TODO.md`:
-- dragging a scroll bar's thumb, and holding an arrow to repeat;
+- holding a scroll bar's arrow to repeat; dragging the thumb of a drop-down list's pop-up;
 - (check boxes, radio buttons and progress bars are done);
 - a toolbar of small icon buttons under the menu bar;
 - maximize and resize (with gadgets anchored to the edges);

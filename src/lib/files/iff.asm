@@ -72,8 +72,8 @@
 ;     is read and dropped; masking 2/3 and transparentColor are ignored.
 ;   - Chunks other than BMHD, CMAP and BODY (CAMG, CRNG, DPPS, GRAB, ANNO, ...) are
 ;     skipped. HAM and EHB (CAMG) aren't interpreted: such a picture comes out as its
-;     raw indices. A CMAP after the BODY isn't read. No PBM (chunky) files, no ILBM
-;     inside LIST/CAT.
+;     raw indices. A CMAP after the BODY isn't read. No ILBM inside LIST/CAT.
+;   - FORM PBM (Deluxe Paint on the PC: a byte a pixel, 256 colours) loads too.
 ;   - Saving writes BMHD (masking 0, aspect 10:10, page = the picture's size), CMAP and
 ;     BODY only.
 ;   - FCM note: pixel value $FF shows the cell's colour-RAM colour, not palette entry
@@ -177,7 +177,13 @@ iff_read_head:
         bcs l_iff_io
         jsr l_iff_id
         bcs l_iff_io
+        lda #0
+        sta l_iff_pbm
         ldx #l_iff_id_ilbm - l_iff_ids
+        jsr l_iff_idcmp
+        beq l_iff_chunk
+        inc l_iff_pbm
+        ldx #l_iff_id_pbm - l_iff_ids
         jsr l_iff_idcmp
         bne l_iff_fmt
 l_iff_chunk:
@@ -208,7 +214,14 @@ l_iff_c_cmap:
 l_iff_c_body:
         lda l_iff_have
         beq l_iff_nobody
-        clc
+        lda l_iff_pbm
+        beq +
+        lda iff_planes                  ; (a PBM has 8 bits a pixel)
+        cmp #8
+        beq +
+        lda #IFF_ERR_UNSUP
+        bra l_iff_fail
++       clc
         rts
 l_iff_io:
         lda #IFF_ERR_IO
@@ -390,7 +403,12 @@ iff_read_body:
 l_iff_rb_row:
         jsr l_iff_row_more
         bcs l_iff_rb_done
-        lda #0
+        lda l_iff_pbm
+        beq +
+        jsr l_iff_pbm_row
+        bcc l_iff_rb_put
+        jmp l_iff_io
++       lda #0
         sta l_iff_p
 l_iff_rb_plane:
         ldx l_iff_p
@@ -411,6 +429,7 @@ l_iff_rb_plane:
         cmp l_iff_nread
         bne l_iff_rb_plane
         jsr iff_planar_to_chunky
+l_iff_rb_put:
         jsr l_iff_put_row
         inc iff_y
         bne l_iff_rb_row
@@ -422,6 +441,52 @@ l_iff_rb_done:
         ldz #0
         clc
         rts
+
+; a PBM's row: iff_width bytes (and one more if that is odd) -> iff_row, 254 at a time.
+; Carry set = the stream failed
+l_iff_pbm_row:
+        lda #<iff_row
+        sta iff_rl_ptr
+        lda #>iff_row
+        sta iff_rl_ptr+1
+        clc
+        lda iff_width
+        adc #1
+        and #$fe
+        sta l_iff_pb_n
+        lda iff_width+1
+        adc #0
+        sta l_iff_pb_n+1
+_part:  lda #254
+        ldx l_iff_pb_n+1
+        bne +
+        cmp l_iff_pb_n
+        bcc +
+        lda l_iff_pb_n
+        beq _done
++       sta l_iff_p
+        ldx iff_compress
+        bne +
+        jsr l_iff_raw
+        bra ++
++       jsr iff_unpack
++       bcs _out
+        lda iff_rl_ptr
+        adc l_iff_p
+        sta iff_rl_ptr
+        bcc +
+        inc iff_rl_ptr+1
++       sec
+        lda l_iff_pb_n
+        sbc l_iff_p
+        sta l_iff_pb_n
+        bcs _part
+        dec l_iff_pb_n+1
+        bra _part
+_done:  clc
+_out:   rts
+l_iff_pb_n:     .word 0
+l_iff_pbm:      .byte 0                 ; 1: FORM PBM
 
 ; carry clear while iff_y < l_iff_rows
 l_iff_row_more:
@@ -1398,6 +1463,7 @@ l_iff_kflush:
 l_iff_ids:
 l_iff_id_form:  .byte $46, $4f, $52, $4d     ; FORM (ASCII)
 l_iff_id_ilbm:  .byte $49, $4c, $42, $4d     ; ILBM
+l_iff_id_pbm:   .byte $50, $42, $4d, $20     ; "PBM "
 l_iff_id_bmhd:  .byte $42, $4d, $48, $44     ; BMHD
 l_iff_id_cmap:  .byte $43, $4d, $41, $50     ; CMAP
 l_iff_id_body:  .byte $42, $4f, $44, $59     ; BODY

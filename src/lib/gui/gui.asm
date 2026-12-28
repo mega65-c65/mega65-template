@@ -51,8 +51,8 @@
 ;   gui_find_gad    A = window id, X = gadget id -> X = its slot (gg_* tables); carry set
 ;                   if none
 ;   gui_gad_redraw  A = window, X = gadget: draw it again
-;   gui_set_value   A = window, X = gadget, gp_x = value: check box / radio state, or a
-;                   list's or drop-down's selected row; redrawn
+;   gui_set_value   A = window, X = gadget, gp_x = value: check box / radio state, a
+;                   list's or drop-down's selected row, or the tab in front; redrawn
 ;   gui_edit_count / gui_edit_line   a text area's lines: A = window, X = gadget (and
 ;                   Y = line): A = how many / txt_ptr = that line
 ;   gui_busy        A = 1: the pointer becomes an hourglass and clicks and keys are ignored
@@ -66,6 +66,9 @@
 ;                   right of Window
 ;   gui_list_total  gp_win, gp_gid, gp_w = the list's row count now (128 at most)
 ;   gui_list_row    gp_win, gp_gid, gp_x = row, txt_ptr = its text (63 characters kept)
+;   gui_list_top    A = window, X = gadget -> A = the first row a list shows (its scroll)
+;   gui_list_scroll A = window, X = gadget, gp_x = the first row to show (no further than
+;                   the end): to keep the scroll when a window is made again. Doesn't draw
 ;   gui_view_append A = window, X = gadget, txt_ptr = a line: word-wrapped onto the text
 ;                   view (its last 64 lines kept) and redrawn
 ;   gui_text        txt_ptr = string, gt_x / gt_y (words), gt_fg, gt_bg ($ff = none),
@@ -138,6 +141,13 @@ GUI_BUTTON_PAPER = GC_BLUE              ; text marks 7..8 (a button in a text vi
                                         ; fixed blue of its own)
 GUI_SHAPES_OUT  = 0                     ; 1: the project includes lib/gui/shapes.asm (the
                                         ; pointer's 64-byte-aligned sprites) itself
+GUI_WINMENU     = 1                     ; 1: the built-in Window menu; 0: none (a program
+                                        ; that shows one window at a time)
+GUI_TABS        = 0                     ; 1: tab strips (GK_TABS, lib/gui/tabs.asm)
+GUI_TABS_FAR    = 0                     ; 1: tabs.asm is in overlay GUI_TABS_OVL (the
+GUI_TABS_OVL    = 0                     ; project includes it there), reached with #FAR
+GUI_TAB_H       = 12                    ; a strip's tab rows (the page's top line is below)
+GUI_TAB_PAD     = 14                    ; a tab's width: its label's, and this
         .endweak
 GUI_ICON_W      = 32                    ; a desktop icon's picture (pixels are twice as tall
 GUI_ICON_H      = 16                    ; as wide: it looks square), a label under it
@@ -151,7 +161,6 @@ GUI_MENULEN     = 24                    ; bytes a label, with the 0
 GUI_MAXTITLE    = 12                    ; titles on the bar
 GUI_MAXDROP     = 16                    ; items in one drop-down
 GUI_MENU_H      = 11                    ; the bar's rows (windows stay below it)
-GUI_WINMENU     = 1                     ; 1 = the built-in Window menu
 GUI_VIEW_LINES  = 128                   ; a text view keeps 128 lines of up to GUI_VIEW_COLS
 GUI_VIEW_COLS   = 79                    ; characters: any width the screen has room for (77
 GUI_VIEW_SH     = 7                     ; inside a full-width view), in 128-byte lines
@@ -228,6 +237,7 @@ GK_DROP         = 12                    ; drop-down list (combo box)
 GK_EDIT         = 13                    ; editable text area
 GK_GRID         = 14                    ; a board of picture tiles (grid.asm)
 GK_CANVAS       = 15                    ; drawn and handled by the program (gui_canvas_*)
+GK_TABS         = 16                    ; a tab strip, "One|Two|Three" (GUI_TABS, tabs.asm)
 
 GWF_CLOSE       = 1                     ; window flags
 GWF_MODAL       = 2
@@ -643,6 +653,7 @@ l_gui_init2:
         lda #$ff
         sta l_gu_press
         sta l_gu_drag
+        sta l_sb_drag
         sta l_cv_held
         jsr hws_init
         ldx #GUI_PTR_SPR
@@ -3169,6 +3180,13 @@ _keep:  ldy gg_big,x
         sta gb_col,y
         jmp l_gg_later
 _text:  jsr l_gg_copy
+        .if GUI_TABS
+        lda gg_kind,x                   ; (tabs: perhaps fewer, or narrower)
+        cmp #GK_TABS
+        bne +
+        jmp gui_redraw_later
++
+        .endif
         phx
         jsr l_gg_redraw
         plx
@@ -3372,7 +3390,14 @@ l_gui_draw_gad0:
 +       cmp #GK_CANVAS
         bne +
         jmp l_gd_canvas
-+       cmp #GK_GROUP
++
+        .if GUI_TABS
+        cmp #GK_TABS
+        bne +
+        jmp l_gd_tabs
++
+        .endif
+        cmp #GK_GROUP
         bne +
         jmp l_gd_group
 +       cmp #GK_PROGRESS
@@ -3854,7 +3879,14 @@ _none:  lda #$ff
         inc a
         sta gb_top,y
 _draw:  jmp l_gg_redraw
-_val:   lda gp_x
+_val:
+        .if GUI_TABS
+        cmp #GK_TABS                    ; (a tab: scrolled into view)
+        bne +
+        sta gg_cur,x
++
+        .endif
+        lda gp_x
         sta gg_val,x
         phx
         jsr l_gg_redraw
@@ -4036,7 +4068,20 @@ _esup:  cmp #EV_UP
         bne _noes
         lda #0
         sta l_es_drag
-_noes:  lda l_cm_gs                     ; Cut / Copy / Paste open: it has the input
+_noes:  lda l_sb_drag                   ; a scroll bar's thumb held: it follows the pointer
+        cmp #$ff
+        beq _nosb
+        lda ev_type
+        cmp #EV_MOVE
+        bne _sbup
+        jsr l_sb_follow
+        clc
+        rts
+_sbup:  cmp #EV_UP
+        bne _nosb
+        lda #$ff
+        sta l_sb_drag
+_nosb:  lda l_cm_gs                     ; Cut / Copy / Paste open: it has the input
         cmp #$ff
         beq +
         jmp l_cm_update
@@ -4334,7 +4379,15 @@ _client:
         jsr l_cv_set
         lda #GUI_DK_DOWN
         jmp l_cv_in
-+       cmp #GK_TEXT
++
+        .if GUI_TABS
+        cmp #GK_TABS
+        bne +
+        jsr l_gg_rect
+        jmp l_gu_tabs
++
+        .endif
+        cmp #GK_TEXT
         beq _text
         cmp #GK_PASSWORD
         beq _text
@@ -6555,6 +6608,73 @@ _y:     clc
         bne _r
         rts
 
+;---------------------------------------------------------------------------------------
+; the pointer moved while it holds the thumb of l_sb_drag: that scrolls so that the thumb
+; follows it
+l_sb_follow:
+        ldx l_sb_drag
+        ldy gg_big,x
+        cpy #$ff
+        bne +
+        sty l_sb_drag                   ; (the gadget is gone)
+        rts
++       stx l_gu_t2
+        sty l_gb_t
+        jsr l_gg_rect
+        jsr l_gd_shrink
+        jsr l_gd_shrink
+        jsr l_gb_vlcalc
+        ldy l_gb_t
+        jsr l_sb_geom
+        lda sb_has
+        beq _out
+        sec                             ; the thumb's top, from the track's
+        lda ev_y
+        sbc l_sb_off
+        tax
+        lda ev_y+1
+        sbc #0
+        tay
+        txa
+        sec
+        sbc sb_ty0
+        sta l_gu_t
+        tya
+        sbc sb_ty0+1
+        sta l_gu_t+1
+        bpl +
+        lda #0                          ; (above it)
+        bra _set
++       lda l_gu_t                      ; (as low as it goes)
+        cmp l_sb_room
+        lda l_gu_t+1
+        sbc l_sb_room+1
+        lda l_sb_rng
+        bcs _set
+        lda l_sb_room+1                 ; top = that * the range / the room (8 bits)
+        beq +
+        lsr l_sb_room+1
+        ror l_sb_room
+        lsr l_gu_t+1
+        ror l_gu_t
++       lda l_gu_t
+        ldx l_sb_rng
+        ldy l_sb_room
+        jsr l_muldiv
+        lda DIVOUT+3                    ; rounded
+        asl a
+        lda DIVOUT+4
+        adc #0
+_set:   ldy l_gb_t
+        cmp gb_top,y
+        beq _out
+        sta gb_top,y
+        ldx l_gu_t2
+        jmp l_gui_draw_gad
+_out:   rts
+l_sb_drag:      .byte $ff               ; the gadget whose thumb is held, or $ff
+l_sb_off:       .byte 0                 ; how far down the thumb
+
 ; a click in list or text view X (gr = its rectangle): the scroll bar scrolls it; a list
 ; row is selected; a text view's link line says so (GUI_VIEW_CLICK)
 l_gu_rows:
@@ -6604,7 +6724,13 @@ l_gu_rows:
         lda sb_t1+1
         sbc ev_y+1
         bcc _pgdn
-_none:  clc                             ; (the thumb: dragging it isn't done yet)
+        lda ev_y                        ; the thumb: held here (l_sb_follow)
+        sec
+        sbc sb_t0
+        sta l_sb_off
+        lda l_gu_t2
+        sta l_sb_drag
+_none:  clc
         rts
 _rows:  ldx l_gu_t2
         lda gg_kind,x
@@ -6702,6 +6828,34 @@ _max:   lda #GUI_LIST_ROWS
         cmp gb_top,y
         bcs _out
         sta gb_top,y
+_out:   rts
+
+; A = window, X = gadget -> A = the first row the list shows (0 if there is no such list)
+gui_list_top:
+        jsr l_gg_find
+        bcs _none
+        ldy gg_big,x
+        cpy #$ff
+        beq _none
+        lda gb_top,y
+        rts
+_none:  lda #0
+        rts
+
+; A = window, X = gadget, gp_x = the first row to show, no further than the end. After
+; gui_list_total. Doesn't draw
+gui_list_scroll:
+        jsr l_gg_find
+        bcs _out
+        ldy gg_big,x
+        cpy #$ff
+        beq _out
+        jsr l_gb_vlgad
+        jsr l_gb_maxtop
+        cmp gp_x
+        bcc +
+        lda gp_x
++       sta gb_top,y
 _out:   rts
 
 ; gp_win, gp_gid, gp_x = row, txt_ptr = its text (up to 63 characters). Doesn't draw
@@ -9699,6 +9853,18 @@ gs:             #L_CLASSIC              ; the skin's colours and shapes (GS_*), 
                 .cerror * - gs != GS_N, "gs isn't GS_N bytes"
         .if !GUI_SKIN_FAR
         .include "skins.asm"
+        .endif
+        .if GUI_TABS
+        .if GUI_TABS_FAR
+l_gd_tabs:      #FAR GUI_TABS_OVL, l_tp_draw    ; draw tab gadget X
+                rts
+l_gu_tabs:      #FAR GUI_TABS_OVL, l_tp_click   ; a press on it
+                rts
+        .else
+l_gd_tabs       = l_tp_draw
+l_gu_tabs       = l_tp_click
+        .include "tabs.asm"
+        .endif
         .endif
         .if GUI_VIEW_CLICK && !GUI_VIEW_FAR
         .include "view_click.asm"

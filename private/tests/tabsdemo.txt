@@ -1,0 +1,191 @@
+# private/examples/tabsdemo.asm: tab strips (GK_TABS). Build it as src/main.asm, then
+#   python private/tools/me_test.py private/tests/tabsdemo.txt
+# Upper strip: x 70, y 33, tabs from x 72: General 70 wide, Colours 70, Sound 54, Keys 46, About 54.
+run 1200
+expect @td_ready == 1
+screenshot "tabs1.png"
+# Sound
+poke gui_dbg_evn 0
+poke gui_dbg_evp 0
+poke gui_dbg_ev 4 $e6 0 $28 0  2 $e6 0 $28 0  3 $e6 0 $28 0
+poke gui_dbg_evn 3
+run 30
+expect @td_page == 2
+expect @td_nsel == 1
+screenshot "tabs2.png"
+# the page under a tab isn't a tab; nor is the space right of the last one
+poke gui_dbg_evn 0
+poke gui_dbg_evp 0
+poke gui_dbg_ev 4 $64 0 $3c 0  2 $64 0 $3c 0  3 $64 0 $3c 0
+poke gui_dbg_evn 3
+run 30
+poke gui_dbg_evn 0
+poke gui_dbg_evp 0
+poke gui_dbg_ev 4 $90 1 $28 0  2 $90 1 $28 0  3 $90 1 $28 0
+poke gui_dbg_evn 3
+run 30
+expect @td_nsel == 1
+# the last pixel of General, the first of Colours
+poke gui_dbg_evn 0
+poke gui_dbg_evp 0
+poke gui_dbg_ev 4 $8d 0 $28 0  2 $8d 0 $28 0  3 $8d 0 $28 0
+poke gui_dbg_evn 3
+run 30
+expect @td_page == 0
+poke gui_dbg_evn 0
+poke gui_dbg_evp 0
+poke gui_dbg_ev 4 $8e 0 $28 0  2 $8e 0 $28 0  3 $8e 0 $28 0
+poke gui_dbg_evn 3
+run 30
+expect @td_page == 1
+expect @td_nsel == 3
+# Grey: the tabs take no clicks; again: they do
+poke gui_dbg_evn 0
+poke gui_dbg_evp 0
+poke gui_dbg_ev 4 $12 2 $26 0  2 $12 2 $26 0  3 $12 2 $26 0
+poke gui_dbg_evn 3
+run 30
+expect @td_grey == 2
+screenshot "tabs3.png"
+poke gui_dbg_evn 0
+poke gui_dbg_evp 0
+poke gui_dbg_ev 4 $e6 0 $28 0  2 $e6 0 $28 0  3 $e6 0 $28 0
+poke gui_dbg_evn 3
+run 30
+expect @td_page == 1
+poke gui_dbg_evn 0
+poke gui_dbg_evp 0
+poke gui_dbg_ev 4 $12 2 $26 0  2 $12 2 $26 0  3 $12 2 $26 0
+poke gui_dbg_evn 3
+run 30
+poke gui_dbg_evn 0
+poke gui_dbg_evp 0
+poke gui_dbg_ev 4 $4a 1 $28 0  2 $4a 1 $28 0  3 $4a 1 $28 0
+poke gui_dbg_evn 3
+run 30
+expect @td_page == 4
+# lower strip: x 70, y 131. The left arrow does nothing at the start; the right one scrolls by a
+# tab, so Second is first
+poke gui_dbg_evn 0
+poke gui_dbg_evp 0
+poke gui_dbg_ev 4 $45 1 $89 0  2 $45 1 $89 0  3 $45 1 $89 0
+poke gui_dbg_evn 3
+run 30
+poke gui_dbg_evn 0
+poke gui_dbg_evp 0
+poke gui_dbg_ev 4 $50 0 $89 0  2 $50 0 $89 0  3 $50 0 $89 0
+poke gui_dbg_evn 3
+run 30
+expect @td_low == 0
+poke gui_dbg_evn 0
+poke gui_dbg_evp 0
+poke gui_dbg_ev 4 $56 1 $89 0  2 $56 1 $89 0  3 $56 1 $89 0
+poke gui_dbg_evn 3
+run 30
+poke gui_dbg_evn 0
+poke gui_dbg_evp 0
+poke gui_dbg_ev 4 $50 0 $89 0  2 $50 0 $89 0  3 $50 0 $89 0
+poke gui_dbg_evn 3
+run 30
+expect @td_low == 1
+screenshot "tabs4.png"
+# scrolled on as far as it goes (Fifth is the first shown), then back one
+poke gui_dbg_evn 0
+poke gui_dbg_evp 0
+poke gui_dbg_ev 4 $56 1 $89 0  2 $56 1 $89 0  3 $56 1 $89 0
+poke gui_dbg_evn 3
+run 30
+poke gui_dbg_evn 0
+poke gui_dbg_evp 0
+poke gui_dbg_ev 4 $56 1 $89 0  2 $56 1 $89 0  3 $56 1 $89 0
+poke gui_dbg_evn 3
+run 30
+poke gui_dbg_evn 0
+poke gui_dbg_evp 0
+poke gui_dbg_ev 4 $56 1 $89 0  2 $56 1 $89 0  3 $56 1 $89 0
+poke gui_dbg_evn 3
+run 30
+poke gui_dbg_evn 0
+poke gui_dbg_evp 0
+poke gui_dbg_ev 4 $56 1 $89 0  2 $56 1 $89 0  3 $56 1 $89 0
+poke gui_dbg_evn 3
+run 30
+poke gui_dbg_evn 0
+poke gui_dbg_evp 0
+poke gui_dbg_ev 4 $56 1 $89 0  2 $56 1 $89 0  3 $56 1 $89 0
+poke gui_dbg_evn 3
+run 30
+poke gui_dbg_evn 0
+poke gui_dbg_evp 0
+poke gui_dbg_ev 4 $56 1 $89 0  2 $56 1 $89 0  3 $56 1 $89 0
+poke gui_dbg_evn 3
+run 30
+screenshot "tabs5.png"
+poke gui_dbg_evn 0
+poke gui_dbg_evp 0
+poke gui_dbg_ev 4 $50 0 $89 0  2 $50 0 $89 0  3 $50 0 $89 0
+poke gui_dbg_evn 3
+run 30
+expect @td_low == 4
+poke gui_dbg_evn 0
+poke gui_dbg_evp 0
+poke gui_dbg_ev 4 $45 1 $89 0  2 $45 1 $89 0  3 $45 1 $89 0
+poke gui_dbg_evn 3
+run 30
+poke gui_dbg_evn 0
+poke gui_dbg_evp 0
+poke gui_dbg_ev 4 $50 0 $89 0  2 $50 0 $89 0  3 $50 0 $89 0
+poke gui_dbg_evn 3
+run 30
+expect @td_low == 3
+# the Next button: tabs picked by the program are scrolled into view (Last: Fifth is first)
+poke gui_dbg_evn 0
+poke gui_dbg_evp 0
+poke gui_dbg_ev 4 $64 0 $a5 0  2 $64 0 $a5 0  3 $64 0 $a5 0
+poke gui_dbg_evn 3
+run 30
+poke gui_dbg_evn 0
+poke gui_dbg_evp 0
+poke gui_dbg_ev 4 $64 0 $a5 0  2 $64 0 $a5 0  3 $64 0 $a5 0
+poke gui_dbg_evn 3
+run 30
+poke gui_dbg_evn 0
+poke gui_dbg_evp 0
+poke gui_dbg_ev 4 $64 0 $a5 0  2 $64 0 $a5 0  3 $64 0 $a5 0
+poke gui_dbg_evn 3
+run 30
+poke gui_dbg_evn 0
+poke gui_dbg_evp 0
+poke gui_dbg_ev 4 $64 0 $a5 0  2 $64 0 $a5 0  3 $64 0 $a5 0
+poke gui_dbg_evn 3
+run 30
+expect @td_low == 7
+screenshot "tabs6.png"
+poke gui_dbg_evn 0
+poke gui_dbg_evp 0
+poke gui_dbg_ev 4 $50 0 $89 0  2 $50 0 $89 0  3 $50 0 $89 0
+poke gui_dbg_evn 3
+run 30
+expect @td_low == 4
+poke gui_dbg_evn 0
+poke gui_dbg_evp 0
+poke gui_dbg_ev 4 $64 0 $a5 0  2 $64 0 $a5 0  3 $64 0 $a5 0
+poke gui_dbg_evn 3
+run 30
+poke gui_dbg_evn 0
+poke gui_dbg_evp 0
+poke gui_dbg_ev 4 $64 0 $a5 0  2 $64 0 $a5 0  3 $64 0 $a5 0
+poke gui_dbg_evn 3
+run 30
+poke gui_dbg_evn 0
+poke gui_dbg_evp 0
+poke gui_dbg_ev 4 $64 0 $a5 0  2 $64 0 $a5 0  3 $64 0 $a5 0
+poke gui_dbg_evn 3
+run 30
+poke gui_dbg_evn 0
+poke gui_dbg_evp 0
+poke gui_dbg_ev 4 $64 0 $a5 0  2 $64 0 $a5 0  3 $64 0 $a5 0
+poke gui_dbg_evn 3
+run 30
+expect @td_low == 0
+screenshot "tabs7.png"

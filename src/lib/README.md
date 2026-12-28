@@ -101,7 +101,7 @@ C64 PSID tunes: `tools/sid_tune.py` (a build step) checks a tune for the 45GS02 
 
 | Module | Needs | Gives |
 |--------|-------|-------|
-| `gui/` | fcm640, draw640, font8, dma, mouse, hwsprite, keyboard | A Windows 95-style GUI on the 640x200 or 640x400 screen, 256 or 16 colours (fcm640's settings): windows, menus, buttons, text boxes and areas, lists, drop-downs, text views (links, bold, buttons), canvases the program draws and drags on (`GK_CANVAS`), skins, cut and paste. `gui/autopilot.asm` drives it from a script (glide, click, drag, type: attract modes, tours, tests). See `src/lib/gui/README.md`; `private/examples/guidemo.asm` is a small program using it (`-D GD_ROWS=50`, `-D GD_NCM=1`). Shared with MegaNet, but the template's copy is ahead: y and heights are words here (see the GUI README) |
+| `gui/` | fcm640, draw640, font8, dma, mouse, hwsprite, keyboard | A Windows 95-style GUI on the 640x200 or 640x400 screen, 256 or 16 colours (fcm640's settings): windows, menus, buttons, text boxes and areas, lists, drop-downs, text views (links, bold, buttons), canvases the program draws and drags on (`GK_CANVAS`), tab strips that scroll when the tabs don't fit (`GK_TABS`, `gui/tabs.asm`), skins, cut and paste. `gui/autopilot.asm` drives it from a script (glide, click, drag, type: attract modes, tours, tests). See `src/lib/gui/README.md`; `private/examples/guidemo.asm` is a small program using it (`-D GD_ROWS=50`, `-D GD_NCM=1`). Shared with MegaNet, but the template's copy is ahead: y and heights are words here (see the GUI README) |
 
 For a DOS-style text interface (80x25 or 80x50; menus, dialogs, a file dialog, mouse, per-cell colours), see `src/lib/tui/README.md`.
 

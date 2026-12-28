@@ -67,7 +67,7 @@ first commit, so `private/`, `target/` and generated files stay out of the proje
     `private/examples/v400demo.asm`);
   - a Windows 95-style GUI on the 640x200 or 640x400 screen, 256 or 16 colours (`lib/gui`
     on `fcm640` + `draw640`: windows, menus, buttons, text boxes and areas, lists,
-    drop-downs, text views, skins, cut and paste; from MegaNet;
+    drop-downs, text views, tab strips, skins, cut and paste; from MegaNet;
     `private/examples/guidemo.asm`), and `gui/autopilot` to drive it from a script;
   - audio DMA, streaming, SID effects (with priorities) and a small SID music sequencer;
   - real-time clock;
