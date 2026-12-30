@@ -259,7 +259,10 @@ left corner).
   must draw with draw640 or address the framebuffer through them. Small changes still draw
   on the screen directly.
 - **Typing:** the focused text box takes printable keys, DEL, cursor left/right and HOME. TAB moves to
-  the window's next text box. Clicking puts the cursor where you clicked. A box holds 63
+  the window's next text box. Clicking puts the cursor where you clicked. The cursor of the
+  box or text area with the keyboard blinks, `GUI_BLINK` frames on and as many off (default
+  25, half a second at 50 Hz; 0: steady). A key or a click shows it again at once, so it
+  stays steady while you type. A box holds 63
   characters. With `GUI_LONG` set (`GUI_LONGN` buffers of `GUI_LONGMAX` bytes in bank 0), a
   text box flagged `GGF_LONG` holds `GUI_LONGMAX - 1` while a buffer is free. A text area
   word-wraps typing at a line's end: the word after the line's last space moves down with

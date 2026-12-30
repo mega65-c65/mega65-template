@@ -1,0 +1,27 @@
+# lib/gui's blinking text cursor (GUI_BLINK, 25 frames on, 25 off): build guidemo as
+# src/main.asm, then
+#   python private/tools/me_test.py private/tests/guidemo_blink.txt
+# The name box has the keyboard from the start; it's at screen 168,49 (window 60,30 +
+# client 4,15 + gadget 104,4), 200 x 12.
+run 1200
+# it goes off and comes back on by itself
+run until @l_bl_off == 1 max 60
+expect @l_bl_off == 1
+run 5
+screenshot "guidemo_blink_off.png"
+run until @l_bl_off == 0 max 60
+expect @l_bl_off == 0
+run 5
+screenshot "guidemo_blink_on.png"
+run until @l_bl_off == 1 max 60
+# a click shows it at once and starts the count again
+poke gui_dbg_evn 0
+poke gui_dbg_evp 0
+poke gui_dbg_ev 2 $c8 0 $37 0  3 $c8 0 $37 0
+poke gui_dbg_evn 2
+run 3
+expect @l_bl_off == 0
+expect @l_bl_n < 5
+# and it blinks on from there
+run until @l_bl_off == 1 max 60
+expect @l_bl_off == 1

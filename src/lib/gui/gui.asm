@@ -150,6 +150,8 @@ GUI_SHAPES_OUT  = 0                     ; 1: the project includes lib/gui/shapes
 GUI_WINMENU     = 1                     ; 1: the built-in Window menu; 0: none (a program
                                         ; that shows one window at a time)
 GUI_TICON       = 0                     ; 1: a picture in a title bar (gui_ticon_*)
+GUI_BLINK       = 25                    ; text cursor: shown this many frames (gui_update
+                                        ; calls), hidden as many; 0: always shown
 GUI_TABS        = 0                     ; 1: tab strips (GK_TABS, lib/gui/tabs.asm)
 GUI_TABS_FAR    = 0                     ; 1: tabs.asm is in overlay GUI_TABS_OVL (the
 GUI_TABS_OVL    = 0                     ; project includes it there), reached with #FAR
@@ -4040,7 +4042,10 @@ l_gd_textbox:
         jsr gui_text
         jsr l_gd_spare                  ; and white around it
         jsr l_tb_selshow                ; the selection over it
-        ; the caret, if this box has the keyboard and its window is in front
+        ; the caret, if this box has the keyboard and its window is in front (and it's
+        ; not blinked off)
+        lda l_bl_off
+        bne _out
         ldx l_gd_gs
         ldy gg_win,x
         lda gw_focus,y
@@ -4083,6 +4088,75 @@ l_gd_textbox:
         jsr d6_fill
 _out:   jmp d6_clip_all
 
+; the text cursor's blink, once a frame (gui_update, after the poll): the box or text area
+; with the keyboard in the front window has its caret drawn again every GUI_BLINK frames,
+; shown and hidden in turn. A key or a click shows it at once and starts the count again,
+; so it stays steady while typing. Not while a menu, pop-up or drag is over the window
+l_bl_tick:
+        .if GUI_BLINK
+        lda ev_type
+        cmp #EV_KEY
+        beq _wake
+        cmp #EV_DOWN
+        beq _wake
+        cmp #EV_RDOWN
+        beq _wake
+        inc l_bl_n
+        lda l_bl_n
+        cmp #GUI_BLINK
+        bcc _no
+        lda l_bl_off
+        eor #1
+        sta l_bl_off
+        bra _draw
+_wake:  lda #0
+        sta l_bl_n
+        lda l_bl_off
+        beq _no
+        lda #0
+        sta l_bl_off
+_draw:  lda #0
+        sta l_bl_n
+        lda l_mn_open                   ; something over the window: wait
+        and l_dd_gs
+        and l_cm_gs
+        and l_gu_drag
+        cmp #$ff
+        bne _no
+        lda l_busy
+        ora l_gui_later
+        bne _no
+        jsr l_gw_front
+        cmp #$ff
+        beq _no
+        tay
+        lda gw_shown,y
+        beq _no
+        lda gw_hid,y
+        ora gw_min,y
+        bne _no
+        ldx gw_focus,y
+        cpx #$ff
+        beq _no
+        lda gg_kind,x
+        cmp #GK_EDIT
+        beq _edit
+        cmp #GK_TEXT
+        beq _box
+        cmp #GK_PASSWORD
+        bne _no
+_box:   jsr l_gg_redraw
+        jmp l_ts_draw                   ; (the toast stays on top)
+_edit:  ldy gg_big,x
+        lda gb_row,y
+        jsr l_ed_drawrow
+        jmp l_ts_draw
+_no:
+        .endif
+        rts
+l_bl_n:         .byte 0                 ; frames since the caret last changed
+l_bl_off:       .byte 0                 ; 1: blinked off
+
 ;=======================================================================================
 ; gui_update: one frame of input
 ;=======================================================================================
@@ -4101,6 +4175,7 @@ gui_update:
         beq +
         jsr l_drag_show
 +       jsr l_nt_flash
+        jsr l_bl_tick
         lda l_busy                      ; busy (the hourglass, 1): no clicks or keys (2: the
         cmp #1                          ; hourglass only)
         bne +
@@ -8820,7 +8895,9 @@ l_ed_drawrow:
         jsr l_white
         lda l_ed_dr                     ; its selected part over it
         jsr l_es_show
-        ldy l_gb_t                      ; the caret
+        lda l_bl_off                    ; the caret (unless blinked off)
+        bne _out
+        ldy l_gb_t
         lda gb_row,y
         cmp l_ed_dr
         bne _out
