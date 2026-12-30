@@ -89,6 +89,7 @@ RRB_TPL         = $42000                ; template: screen bytes ...
 RRB_TPL_COL     = $43000                ; ... and colour bytes (both chip RAM)
 RRB_BLANK_ADDR  = $43FC0                ; a 64-byte all-zero FCM character
 RRB_UNDER       = 0                     ; cells of an under layer (0: none; 41 to scroll)
+RRB_ROLL        = 0                     ; 1: rrb_set_roll (the last rows shown at the top)
         .endweak
 
         .if RRB_UNDER > 0
@@ -346,6 +347,69 @@ rrb_bg_set:
         .cerror (RRB_TPL & $ff) != 0 || (RRB_TPL_COL & $ff) != 0, "RRB templates must be page aligned"
 l_rrb_tpl_lo:   .byte <(range(RRB_ROWS) * RRB_ROW_BYTES + RRB_BG_OFF)
 l_rrb_tpl_hi:   .byte >(range(RRB_ROWS) * RRB_ROW_BYTES + RRB_BG_OFF)
+
+        .if RRB_ROLL
+; A = n: from now on row r is shown at row r + n, and the last n rows at the top (a status bar
+; above the picture instead of under it). Every routine's rows stay the same, so what is past
+; the last level row is still skipped, and so is what is above row 0. The template isn't
+; moved: clear it and fill it again after this. rrb_roll_off = where row 0 is in a buffer
+rrb_set_roll:
+        sta rrb_roll
+        lda #0
+        sta tmp0                        ; the row's offset in a buffer
+        sta tmp1
+        ldx rrb_roll
+        beq _first
+-       clc
+        lda tmp0
+        adc #<RRB_ROW_BYTES
+        sta tmp0
+        lda tmp1
+        adc #>RRB_ROW_BYTES
+        sta tmp1
+        dex
+        bne -
+_first: lda tmp0
+        sta rrb_roll_off
+        lda tmp1
+        sta rrb_roll_off+1
+        sec                             ; rows until the last one on the screen
+        lda #RRB_ROWS
+        sbc rrb_roll
+        sta tmp2
+_row:   clc
+        lda tmp0
+        adc #<RRB_BG_OFF
+        sta l_rrb_tpl_lo,x
+        lda tmp1
+        adc #>RRB_BG_OFF
+        sta l_rrb_tpl_hi,x
+        clc
+        lda tmp0
+        adc #<((RRB_LEAD + RRB_COLS) * 2)
+        sta l_rrb_rowlo,x
+        lda tmp1
+        adc #>((RRB_LEAD + RRB_COLS) * 2)
+        sta l_rrb_rowhi,x
+        clc
+        lda tmp0
+        adc #<RRB_ROW_BYTES
+        sta tmp0
+        lda tmp1
+        adc #>RRB_ROW_BYTES
+        sta tmp1
+        dec tmp2
+        bne +
+        lda #0                          ; the rest: from the top
+        sta tmp0
+        sta tmp1
++       inx
+        cpx #RRB_ROWS
+        bne _row
+        rts
+rrb_roll:       .byte 0
+rrb_roll_off:   .word 0
+        .endif
 
 rrb_begin:
         lda #<RRB_TPL

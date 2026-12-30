@@ -27,6 +27,10 @@
 ;   tm_origin    (word) the world x of the screen's first cell: an object at world x is at
 ;                rrb_x = x - tm_origin (lib/game/actors.asm does this)
 ;
+; Status bar at the top: with RRB_ROLL = 1 (lib/video/rrb.asm), rrb_set_roll with
+; A = RRB_ROWS - TM_ROWS shows the status rows above the map; with A = 0, under it. Rows keep
+; their numbers either way. Only those two values work with tm_draw.
+;
 ; Parallax: with TM_UNDER (the address of a second character map, tm_uw characters a row,
 ; TM_ROWS rows) and lib/video/rrb.asm's under layer (RRB_UNDER = 41 or more), tm_draw also
 ; draws that map into the under layer, scrolled at the camera's speed >> TM_UNDER_SHIFT
@@ -211,6 +215,18 @@ tm_draw:
         lda #RRB_SCR1 >> 24
         sta l_tm_dst+3
 l_tmd_rows:
+        .if RRB_ROLL                    ; the map's first row, under a status bar at the top
+        clc
+        lda l_tm_dst
+        adc rrb_roll_off
+        sta l_tm_dst
+        lda l_tm_dst+1
+        adc rrb_roll_off+1
+        sta l_tm_dst+1
+        lda l_tm_dst+2
+        adc #0
+        sta l_tm_dst+2
+        .endif
         .if TM_UNDER != 0
         jsr l_tm_under0
         .endif
@@ -270,6 +286,21 @@ l_tmd_row:
         dec l_tm_n
         bne l_tmd_row
         .if TM_STILL && TM_ROWS < RRB_ROWS
+        .if RRB_ROLL
+        lda rrb_roll                    ; (the bar at the top: back to the buffer's first row)
+        beq +
+        sec
+        lda l_tm_dst
+        sbc #<RRB_BUF_BYTES
+        sta l_tm_dst
+        lda l_tm_dst+1
+        sbc #>RRB_BUF_BYTES
+        sta l_tm_dst+1
+        lda l_tm_dst+2
+        sbc #0
+        sta l_tm_dst+2
++
+        .endif
         lda tm_cam_x                    ; the status rows' GOTOX: RRB_XOFF + fine
         and #7
         clc
