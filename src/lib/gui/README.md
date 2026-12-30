@@ -187,6 +187,11 @@ left corner).
   canvas: tell them apart by `gui_cv_gid`. `private/examples/guidemo.asm` has a small one (a
   marker that follows clicks); jumpmaker65's sound-effect editor (`src/mk_sfx.asm`)
   drags an envelope's corners this way.
+- **A picture in a title bar** (define `GUI_TICON` = 1): set `gui_ticon_win` to a window's id and
+  `gui_ticon_draw` to a routine that draws up to 15 x 9 pixels at `gr_x0` / `gr_y0`, or nothing.
+  It's at the right end of the bar, so the window must have no close or minimize box. A click
+  on it gives `GE_CLICK` with `ge_gid` 0. `gui_ticon_show` draws it again, for one that blinks
+  or comes and goes.
 - **Tab strips** (`GK_TABS`, in `tabs.asm`; define `GUI_TABS` = 1 before including `gui.asm`):
   Windows 95 tabs for a window with several pages.
   - The gadget's text is the labels with `|` between them: `"General|Colours|Sound"`, at most

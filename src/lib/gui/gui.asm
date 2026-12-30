@@ -64,6 +64,12 @@
 ;                   Titles go across in the order added, then the Window menu; set
 ;                   gui_menu_late to an id and titles with ids from it to it + 15 go
 ;                   right of Window
+; A picture of the program's own at the right end of a title bar (GUI_TICON = 1), such as a disk
+; while there is something to save: gui_ticon_win = the window's id (one without a close or
+; minimize box; 0: none), gui_ticon_draw = the routine that draws it in gr, 15 x 9 pixels at
+; gr_x0 / gr_y0 (or draws nothing). A click there gives GE_CLICK with ge_gid 0.
+;   gui_ticon_show  draws it again, on the bar's colour, if its window is in front (to blink it)
+;
 ;   gui_list_total  gp_win, gp_gid, gp_w = the list's row count now (128 at most)
 ;   gui_list_row    gp_win, gp_gid, gp_x = row, txt_ptr = its text (63 characters kept)
 ;   gui_list_top    A = window, X = gadget -> A = the first row a list shows (its scroll)
@@ -143,6 +149,7 @@ GUI_SHAPES_OUT  = 0                     ; 1: the project includes lib/gui/shapes
                                         ; pointer's 64-byte-aligned sprites) itself
 GUI_WINMENU     = 1                     ; 1: the built-in Window menu; 0: none (a program
                                         ; that shows one window at a time)
+GUI_TICON       = 0                     ; 1: a picture in a title bar (gui_ticon_*)
 GUI_TABS        = 0                     ; 1: tab strips (GK_TABS, lib/gui/tabs.asm)
 GUI_TABS_FAR    = 0                     ; 1: tabs.asm is in overlay GUI_TABS_OVL (the
 GUI_TABS_OVL    = 0                     ; project includes it there), reached with #FAR
@@ -2092,7 +2099,11 @@ _minb:  ldx l_gd_ws                     ; minimize (or restore) box: right - 35 
         beq +
         ldy #l_tb_restore - l_tb_icons
 +       jsr l_tb_icon
-_gads:  ldx l_gd_ws                     ; (minimized: no gadgets)
+_gads:
+        .if GUI_TICON
+        jsr l_tic_draw
+        .endif
+        ldx l_gd_ws                     ; (minimized: no gadgets)
         lda gw_min,x
         bne _end
         ldx #0
@@ -2305,6 +2316,63 @@ l_tb_rect:
         #L_YADD gr_y1, gr_y0, 4 + GUI_TITLE_H - 3
         #L_YADD gr_y0, gr_y0, 4
         rts
+
+        .if GUI_TICON
+gui_ticon_win:  .byte 0
+gui_ticon_draw: .word 0
+
+; window l_gd_ws's picture, if it's the one that has it
+l_tic_draw:
+        ldx l_gd_ws
+        lda gw_id,x
+        beq _no
+        cmp gui_ticon_win
+        bne _no
+        lda #5
+        jsr l_tb_rect
+        jmp (gui_ticon_draw)
+_no:    rts
+
+gui_ticon_show:
+        lda gui_ticon_win
+        beq _no
+        jsr l_gw_find
+        bcs _no
+        lda gw_shown,x
+        beq _no
+        stx l_gd_ws
+        jsr l_gw_front
+        cmp l_gd_ws
+        bne _no
+        jsr d6_clip_all
+        lda #5
+        jsr l_tb_rect
+        lda gs+GS_TACT
+        jsr l_gd_fill
+        jmp l_tic_draw
+_no:    rts
+
+; a press in window l_gu_ws's title bar: on the picture? Carry set: the event is made
+l_tic_at:
+        ldx l_gu_ws
+        lda gw_id,x
+        cmp gui_ticon_win
+        bne _no
+        jsr l_gw_rect
+        jsr l_gu_right19
+        jsr l_pt_in
+        bcc _no
+        lda gui_ticon_win
+        sta ge_win
+        lda #0
+        sta ge_gid
+        lda #GE_CLICK
+        sta ge_type
+        sec
+        rts
+_no:    clc
+        rts
+        .endif
 
 ; Y = an icon's offset in l_tb_icons: its rectangles filled, relative to gr's top left
 l_tb_icon:
@@ -4268,6 +4336,12 @@ _front: ldx l_gu_ws
         lda l_gu_t+1
         sbc ev_y+1
         bcc _client
+        .if GUI_TICON
+        jsr l_tic_at
+        bcc +
+        rts
++       ldx l_gu_ws
+        .endif
         ; the close box: x >= right - 19 (pinstripes: x <= left + 21)
         lda gw_flags,x
         and #GWF_CLOSE
